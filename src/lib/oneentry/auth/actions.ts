@@ -1065,9 +1065,12 @@ export async function signInAction(login: string, password: string): Promise<Aut
       return { ok: false, error: result.message ?? (await se('signInFailed')) };
     }
     storeSession(result, AUTH_MARKER);
-    writeUserIdentifier(result.userIdentifier);
+    // SDK 1.0.186 types `userIdentifier` optional (other providers may omit it); for the email
+    // provider it is the login itself, so that is the fallback.
+    const userIdentifier = result.userIdentifier ?? login.trim();
+    writeUserIdentifier(userIdentifier);
     const user = await fetchMe();
-    return { ok: true, userIdentifier: result.userIdentifier, user };
+    return { ok: true, userIdentifier, user };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : await se('signInFailed') };
   }
