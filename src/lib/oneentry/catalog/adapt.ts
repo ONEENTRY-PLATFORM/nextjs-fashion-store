@@ -194,6 +194,7 @@ export function adaptCatalogProductToPdpProduct(
     ...(p.stock > 0 && { stock: p.stock }),
     galleryImages: p.images.length > 0 ? p.images : undefined,
     imageBlurs: p.imageBlurs,
+    showAggregatedRating: p.showAggregatedRating,
     sizeOptions: p.sizes.map((s) => ({
       label: s,
       available: sizeAvailability ? (sizeAvailability.get(s) ?? true) : true,

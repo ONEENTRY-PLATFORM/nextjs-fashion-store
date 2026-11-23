@@ -4,9 +4,10 @@ import { ChevronDown, Package } from 'lucide-react';
 import { RadioCard } from '@/app/components/ui/RadioCard';
 import { PARCEL_LOCKERS, type ParcelLocker } from '@/app/data/checkoutConfig';
 import { useDeliveryMethodInfo } from '@/lib/oneentry/checkout/DeliveryMethodInfoContext';
+import { CHECKOUT_ORDER_FORMS } from '@/lib/oneentry/checkout/forms';
 import { useDict, useT } from '@/lib/oneentry/labels/DictContext';
 
-import { type GuestContactFormState } from './GuestContactForm';
+import { GUEST_CONTACT_LABELS as GC, GuestContactForm, type GuestContactFormState } from './GuestContactForm';
 
 export const DELIVERY_METHOD_LOCKER_LABELS = {
   title: 'Parcel Locker / Pickup Point',
@@ -46,11 +47,10 @@ export function DeliveryMethodLocker({
   lockerDropOpen,
   setLockerDropOpen,
   lockers,
-  // Guest-contact props stay in the signature for the disabled form below.
-  isLoggedIn: _isLoggedIn,
-  guestContact: _guestContact,
-  setGuestContact: _setGuestContact,
-  guestContactErrors: _guestContactErrors,
+  isLoggedIn,
+  guestContact,
+  setGuestContact,
+  guestContactErrors,
 }: DeliveryMethodLockerProps) {
   const L = useDict('checkout_delivery_locker_', L_FALLBACK);
   const info = useDeliveryMethodInfo();
@@ -111,19 +111,17 @@ export function DeliveryMethodLocker({
           )}
         </div>
         <p className="mt-2 text-xs text-gray-400">{pinHint}</p>
-
-        {/* Guest contact form temporarily disabled — checkout is sign-in-only.
-        To restore: re-import `GuestContactForm` and `GUEST_CONTACT_LABELS as GC`,
-        and drop the `_` prefix from the guest-contact props above.
+        {/* A guest is reached by these: the order form requires them, and without the inputs the
+            "Continue to payment" button validated empty values and silently did nothing. */}
         {!isLoggedIn && (
           <GuestContactForm
             form={guestContact}
             errors={guestContactErrors}
             onChange={setGuestContact}
             helperText={GC.lockerHint}
+            formMarker={CHECKOUT_ORDER_FORMS.locker.guest}
           />
         )}
-        */}
       </div>
     </RadioCard>
   );

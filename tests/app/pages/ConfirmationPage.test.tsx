@@ -32,6 +32,12 @@ vi.mock('@/app/context/CartContext', () => ({
   useCart: () => ({ items: [], total: 0, clearCart }),
 }));
 
+// The bonus line reads the platform rule and the signed-in user; neither is the subject here.
+vi.mock('@/app/hooks/usePurchaseBonusEstimate', () => ({
+  usePurchaseBonusEstimate: () => null,
+  formatBonusPoints: String,
+}));
+
 // Dictionary — return the inline fallback for every lookup
 vi.mock('@/lib/oneentry/labels/DictContext', () => ({
   useT: (_key: string, fallback: string) => fallback,

@@ -25,6 +25,7 @@ import { CURRENCY } from '@/app/data/currencyConfig';
 import { type CatalogProduct, hexToColorName } from '@/app/data/productCatalog';
 import { type SpecialOffer } from '@/app/data/specialOffers';
 import { useAnnounce } from '@/app/hooks/useAnnounce';
+import { formatBonusPoints } from '@/app/hooks/usePurchaseBonusEstimate';
 import type { AppDispatch, RootState } from '@/app/store';
 import { recentlyViewedActions } from '@/app/store/recentlyViewedSlice';
 import { strikeColor } from '@/app/utils/colorUtils';
@@ -544,12 +545,17 @@ export function ProductDetailPage({
         : Number.isFinite(familyStock) && (familyStock as number) > 0
           ? (familyStock as number)
           : undefined;
+    // The variant the shopper picked (colour + size) is its own OE product. Adding the page's product id
+    // put the family's default variant (the XL) in the bag whatever size was chosen, and the order
+    // shipped that. Fall back to the page product only when no variant carries this colour/size.
+    const pickedVariant =
+      activeVariant && selectedSize && activeVariant.sizes.includes(selectedSize) ? activeVariant : null;
     cart.addItem({
-      id: productId || 'pdp-ribbed-cashmere-knit',
+      id: pickedVariant?.id || productId || 'pdp-ribbed-cashmere-knit',
       name: dynamicName,
       brand: dynamicBrand,
       color: dynamicColors[selectedColor].name,
-      sku: catalogProduct?.specs?.find((s) => s.key === 'sku')?.value ?? productId,
+      sku: pickedVariant?.sku || catalogProduct?.specs?.find((s) => s.key === 'sku')?.value || productId,
       size: selectedSize,
       quantity: 1,
       price: dynamicPrice,
@@ -563,7 +569,7 @@ export function ProductDetailPage({
   };
 
   // Small star-rating summary next to the title.
-  const [reviewSummary, setReviewSummary] = useState<{ count: number; avg: number | null } | null>(null);
+  const [reviewSummary, setReviewSummary] = useState<{ count: number; avg: number | null; showAggregated?: boolean } | null>(null);
   useEffect(() => {
     const numeric = Number(catalogProduct?.id);
     if (!Number.isFinite(numeric) || numeric <= 0) return;
@@ -578,6 +584,8 @@ export function ProductDetailPage({
   }, [catalogProduct?.id]);
   // Prefer the freshly-fetched summary; fall back to whatever the initial OE catalog product carries (usually empty since reviews aren't pre-seeded).
   const displayReviewCount = reviewSummary?.count ?? productReviews.length;
+  // The editor can hide a product's aggregated rating (OE `showAggregatedRating`); the review count stays.
+  const showAggregatedRating = catalogProduct?.showAggregatedRating !== false && reviewSummary?.showAggregated !== false;
   const avgRating =
     reviewSummary?.avg ??
     (productReviews.length > 0 ? productReviews.reduce((s, r) => s + r.rating, 0) / productReviews.length : 0);
@@ -667,7 +675,7 @@ export function ProductDetailPage({
 
               {/* Rating Row */}
               <div className="mb-3 flex items-center gap-3">
-                <StarRating rating={avgRating} size={15} />
+                {showAggregatedRating && <StarRating rating={avgRating} size={15} />}
                 <button
                   onClick={() => {
                     // Reviews section is now always mounted (even for 0 reviews), so we can always scroll.
@@ -726,7 +734,7 @@ export function ProductDetailPage({
                         holds (braces there would break the set's public read),
                         `{count}` covers any value still authored the old way. */}
                     <p className="text-xs font-semibold text-[#b45309]">
-                      {lBonusHeading.replace(/%count%|\{count\}/g, String(bonusPoints))}
+                      {lBonusHeading.replace(/%count%|\{count\}/g, formatBonusPoints(bonusPoints))}
                     </p>
                     <p className="text-xs text-gray-500">{lBonusBody}</p>
                   </div>

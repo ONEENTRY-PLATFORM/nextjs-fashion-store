@@ -11,7 +11,11 @@ export interface Store {
   phone: string;
   email: string;
   instagram: string;
-  hours: { day: string; time: string }[];
+  /**
+   * Opening hours, one row per CMS schedule. `day`/`time` are display text; `dayOfWeek`/`opens`/`closes`
+   * (schema.org day names, `HH:MM`) are filled when read from the CMS, for the structured data.
+   */
+  hours: { day: string; time: string; dayOfWeek?: string[]; opens?: string; closes?: string }[];
   services: string[];
   image: string;
   /** Blur data URI for `next/image`'s `blurDataURL`. Only files uploaded through an OE preview template have one. */

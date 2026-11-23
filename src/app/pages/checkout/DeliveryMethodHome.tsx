@@ -249,6 +249,7 @@ export function DeliveryMethodHome({
                   placeholder={phInstructions}
                   value={newAddrForm.instructions}
                   onChange={updateAddr('instructions')}
+                  error={addrErrors.instructions}
                   testId="addr-instructions"
                 />
               </div>
@@ -340,6 +341,7 @@ export function DeliveryMethodHome({
               placeholder={phInstructions}
               value={newAddrForm.instructions}
               onChange={updateAddr('instructions')}
+                  error={addrErrors.instructions}
               testId="addr-instructions"
             />
           </div>

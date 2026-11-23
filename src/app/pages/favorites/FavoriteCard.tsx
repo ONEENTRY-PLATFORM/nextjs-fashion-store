@@ -12,6 +12,7 @@ import { useWishlist, type WishlistItem } from '@/app/context/WishlistContext';
 import { extractCmsProductId } from '@/app/data/cms-product-id-map';
 import { fillTokens } from '@/app/utils/fillTokens';
 import { useRouter } from '@/lib/i18n/navigation';
+import { getQuickViewProductAction } from '@/lib/oneentry/catalog/products-action';
 import { useDict, useT } from '@/lib/oneentry/labels/DictContext';
 
 export const FAVORITE_CARD_LABELS = {
@@ -69,9 +70,35 @@ export function FavoriteCard({ item: rawItem }: { item: WishlistItem }) {
     };
   }, []);
 
+  /** Open quick view with the full product (its variants), falling back to what the wishlist holds. */
+  const openQuickViewWithVariants = async () => {
+    const cmsId = extractCmsProductId(item.id);
+    const full = cmsId !== null ? await getQuickViewProductAction(cmsId).catch(() => null) : null;
+    openQuickView(
+      full ?? {
+        id: item.id,
+        name: item.name,
+        brand: item.brand,
+        price: item.price,
+        salePrice: item.salePrice,
+        image: item.image,
+        colors: item.colors,
+        sizes: item.sizes,
+        badge: item.badge,
+      },
+      selectedColor,
+    );
+  };
+
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    // A wishlist entry does not know which size the shopper wants. Picking the first one silently put
+    // an XL in the bag; with more than one size, ask — quick view adds the exact variant.
+    if (!item.selectedSize && item.sizes.length > 1) {
+      void openQuickViewWithVariants();
+      return;
+    }
     // Forward `originalPrice` so the cart line renders the same strike-through UX as the catalog / PDP for sale items.
     const parsePrice = (s?: string) => parseFloat(String(s ?? '').replace(/[^0-9.]/g, '')) || 0;
     const priceNumber = parsePrice(item.salePrice ?? item.price);
@@ -85,7 +112,7 @@ export function FavoriteCard({ item: rawItem }: { item: WishlistItem }) {
       price: priceNumber,
       ...(originalPrice !== undefined && { originalPrice }),
       image: item.image,
-      size: item.selectedSize ?? item.sizes[0] ?? 'M',
+      size: item.selectedSize ?? item.sizes[0] ?? '',
       color: item.colors[selectedColor] ?? '',
       quantity: 1,
       brand: item.brand ?? '',
@@ -125,17 +152,7 @@ export function FavoriteCard({ item: rawItem }: { item: WishlistItem }) {
   const handleQuickView = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    openQuickView({
-      id: item.id,
-      name: item.name,
-      brand: item.brand,
-      price: item.price,
-      salePrice: item.salePrice,
-      image: item.image,
-      colors: item.colors,
-      sizes: item.sizes,
-      badge: item.badge,
-    });
+    void openQuickViewWithVariants();
   };
 
   return (

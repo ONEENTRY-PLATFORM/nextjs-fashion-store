@@ -6,6 +6,7 @@ import { extractCmsProductId, getCmsProductId, getPlaygroundProductId } from '@/
 import type { AppDispatch, RootState } from '@/app/store';
 import { cartActions } from '@/app/store/cartSlice';
 import { getOrCreateGuestId } from '@/app/utils/guest-id';
+import { sharedPreviewOrder } from '@/app/utils/shared-preview';
 import { trackActivity } from '@/app/utils/track-activity';
 import { previewOrderAction, type PreviewOrderResult } from '@/lib/oneentry/auth/actions';
 import { getProductsByIdsAction } from '@/lib/oneentry/catalog/products-action';
@@ -99,6 +100,28 @@ function placeholderFromCmsId(productId: number, qty: number): CartItem {
 /** sessionStorage key holding the coupon applied to the current checkout. */
 const COUPON_STORAGE_KEY = 'oe_coupon_code';
 
+/** localStorage key naming the signed-in user whose cart the local one mirrors; absent for a guest's cart. Cleared on sign-out. */
+export const CART_OWNER_KEY = 'oe_cart_owner';
+
+function readCartOwner(): string | null {
+  try {
+    return localStorage.getItem(CART_OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeCartOwner(identifier: string): void {
+  try {
+    localStorage.setItem(CART_OWNER_KEY, identifier);
+  } catch {
+    /* private mode / quota — the merge then treats the cart as a guest's, which loses nothing */
+  }
+}
+
+/** Last cart pushed to OneEntry, shared by every `useCart()` instance in the tab. */
+const lastPushedCart = { key: '' };
+
 export function useCart(): CartContextType {
   const dispatch = useDispatch<AppDispatch>();
   const items = useSelector((state: RootState) => state.cart.items);
@@ -110,23 +133,29 @@ export function useCart(): CartContextType {
   const { isLoggedIn, user, syncCart } = useAuth();
 
   // Hydrate Redux from /me/cart on login.
-  const hydratedRef = useRef(false);
+  // Holds the identifier the cart was hydrated for, not a boolean: a flag that an `[userIdentifier]`
+  // effect reset in the same commit left the push below permanently switched off, so a signed-in
+  // shopper's cart never reached OneEntry and was gone on the next device or after the bag was cleared.
+  const hydratedForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isLoggedIn || !user?.cartItems || !userIdentifier) return;
-    if (hydratedRef.current) return;
-    if (typeof window !== 'undefined' && sessionStorage.getItem('oe_cart_merged') === userIdentifier) {
-      hydratedRef.current = true;
-      return;
-    }
-    hydratedRef.current = true;
+    if (hydratedForRef.current === userIdentifier) return;
+    hydratedForRef.current = userIdentifier;
+    if (typeof window !== 'undefined' && sessionStorage.getItem('oe_cart_merged') === userIdentifier) return;
     if (typeof window !== 'undefined') sessionStorage.setItem('oe_cart_merged', userIdentifier);
-    // Prune first: OE is authoritative, so any local cart entry with a numeric productId not in the OE cart was removed on another device.
+    // Whose cart is in local storage decides who wins. The shopper's own, synced earlier (a new tab): OE
+    // is authoritative and an entry missing there was removed on another device. A guest's, filled
+    // before signing in (typically at checkout): it is merged into the account, never thrown away.
+    const ownLocalCart = readCartOwner() === userIdentifier;
+    writeCartOwner(userIdentifier);
     const oeProductIdSet = new Set(user.cartItems.map((i) => String(i.productId)));
-    for (const local of items) {
-      const cmsId = getCmsProductId(local.id);
-      if (cmsId === null) continue;
-      if (!oeProductIdSet.has(String(cmsId))) {
-        dispatch(cartActions.removeItem(local.id));
+    if (ownLocalCart) {
+      for (const local of items) {
+        const cmsId = getCmsProductId(local.id);
+        if (cmsId === null) continue;
+        if (!oeProductIdSet.has(String(cmsId))) {
+          dispatch(cartActions.removeItem(local.id));
+        }
       }
     }
     const localById = new Map(items.map((i) => [i.id, i]));
@@ -136,10 +165,11 @@ export function useCart(): CartContextType {
       const id = playgroundId ?? String(srv.productId);
       const local = localById.get(id);
       if (local) {
-        // Already in local — but OE is authoritative, so re-align the quantity when it drifted (mobile app reduced qty, another tab already synced, etc.).
-        if (local.quantity !== srv.qty) {
+        // Own cart: re-align to OE (mobile app reduced qty, another tab already synced, etc.). Guest cart: keep the larger of the two, so neither side's choice is lost.
+        const qty = ownLocalCart ? srv.qty : Math.max(srv.qty, local.quantity);
+        if (local.quantity !== qty) {
           dispatch(cartActions.removeItem(id));
-          dispatch(cartActions.addItem({ ...local, quantity: srv.qty }));
+          dispatch(cartActions.addItem({ ...local, quantity: qty }));
         }
         continue;
       }
@@ -183,39 +213,36 @@ export function useCart(): CartContextType {
         dispatch(cartActions.removeItem(localId));
       }
     });
-    // `items` is deliberately omitted: this is a one-shot merge guarded by `hydratedRef`, and it reads the local cart as it stands at hydration time.
+    // `items` is deliberately omitted: this is a one-shot merge guarded by `hydratedForRef`, and it reads the local cart as it stands at hydration time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn, user, userIdentifier, dispatch]);
   useEffect(() => {
     if (!isLoggedIn) {
-      hydratedRef.current = false;
+      hydratedForRef.current = null;
       // Also drop the sessionStorage cache so a fresh sign-in re-hydrates from OE instead of trusting stale local Redux.
       if (typeof window !== 'undefined') sessionStorage.removeItem('oe_cart_merged');
     }
   }, [isLoggedIn]);
-  // Cross-user safety: if the signed-in identifier changes without going through a `!isLoggedIn` transition (edge case, but cheap to defend), the stored flag from the previous user is no longer valid.
-  useEffect(() => {
-    hydratedRef.current = false;
-  }, [userIdentifier]);
 
   // Push local cart → /me/cart on every change (debounced) so the server mirrors the optimistic Redux state.
-  const lastPushedRef = useRef<string>('');
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !userIdentifier) return;
     // Wait until the hydration effect above finished merging OE's server cart into the local Redux state.
-    if (!hydratedRef.current) return;
+    if (hydratedForRef.current !== userIdentifier) return;
     const oeItems = items.flatMap((it) => {
       const cmsId = getCmsProductId(it.id);
       return cmsId !== null ? [{ productId: cmsId, qty: it.quantity }] : [];
     });
-    const key = JSON.stringify(oeItems);
-    if (key === lastPushedRef.current) return;
-    lastPushedRef.current = key;
+    const key = `${userIdentifier}|${JSON.stringify(oeItems)}`;
+    // Shared by every `useCart()` caller, so one change is pushed once, not once per mounted component.
+    if (key === lastPushedCart.key) return;
     const t = setTimeout(() => {
+      if (key === lastPushedCart.key) return;
+      lastPushedCart.key = key;
       void syncCart(oeItems);
     }, 400);
     return () => clearTimeout(t);
-  }, [items, isLoggedIn, syncCart]);
+  }, [items, isLoggedIn, userIdentifier, syncCart]);
 
   const totalItems = items.reduce((s, i) => s + i.quantity, 0);
   const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
@@ -331,11 +358,15 @@ export function useCart(): CartContextType {
     const t = setTimeout(async () => {
       // Guests get their session id from `localStorage` so OE can validate guest-eligible coupons (SUMMER2026 etc.).
       const guestId = isLoggedIn ? undefined : getOrCreateGuestId();
-      const r = await previewOrderAction({
-        products: productsForPreview,
-        ...(couponCode ? { couponCode } : {}),
-        ...(guestId ? { guestId } : {}),
-      });
+      // Shared across every `useCart()` on the page — one request per cart state, not one per component.
+      const r = await sharedPreviewOrder(
+        {
+          products: productsForPreview,
+          ...(couponCode ? { couponCode } : {}),
+          ...(guestId ? { guestId } : {}),
+        },
+        isLoggedIn ? (userIdentifier ?? 'user') : (guestId ?? 'guest'),
+      );
       if (cancelled || mySeq !== previewSeqRef.current) return;
       if (r.ok) {
         setPreview(r);

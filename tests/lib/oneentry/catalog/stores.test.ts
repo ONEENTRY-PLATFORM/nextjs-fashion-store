@@ -162,7 +162,51 @@ describe('normalize — attribute extraction', () => {
     const { loadStores } = await importFresh();
     const [store] = await loadStores('en_US');
 
-    expect(store.hours).toEqual([{ day: 'Mon – Sun', time: '09:00 – 21:30' }]);
+    expect(store.hours).toEqual([
+      { day: 'Mon – Sun', time: '09:00 – 21:30', dayOfWeek: [], opens: '09:00', closes: '21:30' },
+    ]);
+  });
+
+  it('merges the hourly slots editors enter into one range, labelled with the schedule weekdays', async () => {
+    const hourly = Array.from({ length: 12 }, (_, i) => [
+      { hours: 9 + i, minutes: 0 },
+      { hours: 10 + i, minutes: 0 },
+    ]);
+    getChildPagesByParentUrl.mockResolvedValue([
+      makeRawPage({
+        id: 170,
+        pageUrl: 'covent',
+        attributeValues: {
+          page_store_hours: {
+            value: [
+              {
+                values: [
+                  // 13 Jul 2026 is a Monday, 18 Jul a Saturday.
+                  { dates: ['2026-07-13T00:00:00.000Z', '2026-07-18T00:00:00.000Z'], times: hourly },
+                  { dates: ['2026-07-19T00:00:00.000Z', '2026-07-19T00:00:00.000Z'], times: [hourly[2], hourly[3]] },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    ]);
+    const { loadStores } = await importFresh();
+    const [store] = await loadStores('en_US');
+    expect(store.hours.map((h) => [h.day, h.time])).toEqual([
+      ['Mon – Sat', '09:00 – 21:00'],
+      ['Sun', '11:00 – 13:00'],
+    ]);
+    expect(store.hours[0].dayOfWeek).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+  });
+
+  it('leaves fields the editor did not fill empty instead of borrowing another store\'s', async () => {
+    getChildPagesByParentUrl.mockResolvedValue([
+      makeRawPage({ id: 173, pageUrl: 'kings_road', localizeInfos: { title: "King's Road" }, attributeValues: {} }),
+    ]);
+    const { loadStores } = await importFresh();
+    const [store] = await loadStores('en_US');
+    expect(store).toMatchObject({ name: "King's Road", city: '', address: '', postcode: '', phone: '', hours: [] });
   });
 });
 

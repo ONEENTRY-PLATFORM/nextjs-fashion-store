@@ -9,6 +9,7 @@ import { adaptCatalogProductToUiProduct, newArrivalCategoryFor } from '@/lib/one
 import { loadNewArrivalsPage } from '@/lib/oneentry/catalog/new-arrivals-page';
 import { withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
 import { loadProducts } from '@/lib/oneentry/catalog/products';
+import { failRenderIfDegraded } from '@/lib/oneentry/degraded';
 
 /** Title/description/keywords/canonical come from the OE `new` page when an editor filled them. */
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,6 +38,8 @@ export default async function Page() {
     // OE-attached blocks for the `new` page.
     loadPageBlocksByUrl('new'),
   ]);
+  // An empty feed from an unanswered read must not become the cached page.
+  failRenderIfDegraded('new arrivals page', products);
   // The full feed ships to the client.
   const initialProducts =
     products.items.length > 0

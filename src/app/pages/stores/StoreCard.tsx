@@ -24,6 +24,7 @@ const L_FALLBACK = STORE_CARD_LABELS;
 
 export function StoreCard({ store }: { store: Store }) {
   const L = useDict('store_location_card_', L_FALLBACK);
+  const addressLine = [store.address, store.postcode].filter(Boolean).join(', ');
   const [modalOpen, setModalOpen] = useState(false);
 
   const openModal = () => {
@@ -77,33 +78,37 @@ export function StoreCard({ store }: { store: Store }) {
 
       {/* Info panel — fixed height, never expands */}
       <div className="flex h-50 flex-col px-5 pt-5 pb-10">
-        <p className="mb-1 text-xs tracking-widest text-accent uppercase">{store.city}</p>
+        {/* Fields the editor left empty are left out rather than rendered as blanks or a lone comma. */}
+        {store.city && <p className="mb-1 text-xs tracking-widest text-accent uppercase">{store.city}</p>}
         <h3 className="mb-4 truncate text-base font-bold tracking-wider uppercase">{store.name}</h3>
 
         <div className="mb-4 flex flex-col gap-2">
-          <div className="flex items-start gap-2.5">
-            <MapPin size={13} className="mt-0.5 shrink-0 text-gray-400" />
-            <span className="truncate text-sm text-gray-600">
-              {store.address}, {store.postcode}
-            </span>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <Phone size={13} className="shrink-0 text-gray-400" />
-            <a href={`tel:${store.phone}`} className="text-sm text-gray-600 transition-colors hover:text-black">
-              {store.phone}
-            </a>
-          </div>
+          {addressLine && (
+            <div className="flex items-start gap-2.5">
+              <MapPin size={13} className="mt-0.5 shrink-0 text-gray-400" />
+              <span className="truncate text-sm text-gray-600">{addressLine}</span>
+            </div>
+          )}
+          {store.phone && (
+            <div className="flex items-center gap-2.5">
+              <Phone size={13} className="shrink-0 text-gray-400" />
+              <a href={`tel:${store.phone}`} className="text-sm text-gray-600 transition-colors hover:text-black">
+                {store.phone}
+              </a>
+            </div>
+          )}
           {store.hours[0] && (
             <div className="flex items-center gap-2.5">
               <Clock size={13} className="shrink-0 text-gray-400" />
               <span className="text-sm text-gray-600">
-                {store.hours[0].time} {L.monSatSuffix}
+                {store.hours[0].time} {store.hours[0].day ? `(${store.hours[0].day})` : L.monSatSuffix}
               </span>
             </div>
           )}
         </div>
 
         <div className="mt-auto mb-4 flex gap-2">
+          {store.mapUrl && (
           <a
             href={store.mapUrl}
             target="_blank"
@@ -113,6 +118,7 @@ export function StoreCard({ store }: { store: Store }) {
             <Navigation size={12} />
             {L.directions}
           </a>
+          )}
           <button
             onClick={openModal}
             className="flex flex-1 items-center justify-center gap-1.5 border border-black px-3 py-2 text-xs font-semibold tracking-widest uppercase transition-colors hover:bg-gray-50 focus-visible:outline-none"
@@ -154,7 +160,9 @@ export function StoreCard({ store }: { store: Store }) {
             <div className="flex max-h-[90vh] flex-col overflow-y-auto md:w-3/5">
               <div className="flex shrink-0 items-start justify-between border-b border-[#e6e6e6] px-7 pt-7 pb-5">
                 <div>
-                  <p className="mb-1 text-xs font-semibold tracking-[0.25em] text-accent uppercase">{store.city}</p>
+                  {store.city && (
+                    <p className="mb-1 text-xs font-semibold tracking-[0.25em] text-accent uppercase">{store.city}</p>
+                  )}
                   <h2 className="text-xl font-bold tracking-wider uppercase">{store.name}</h2>
                 </div>
                 <button
@@ -170,34 +178,40 @@ export function StoreCard({ store }: { store: Store }) {
                 <div>
                   <p className="mb-3 text-xs font-bold tracking-widest uppercase">{L.sectionLocation}</p>
                   <div className="flex flex-col gap-2">
-                    <div className="flex items-start gap-3">
-                      <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
-                      <span className="text-sm text-gray-700">
-                        {store.address}, {store.postcode}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Phone size={14} className="shrink-0 text-gray-400" />
-                      <a
-                        href={`tel:${store.phone}`}
-                        className="text-sm text-gray-700 transition-colors hover:text-black"
-                      >
-                        {store.phone}
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Mail size={14} className="shrink-0 text-gray-400" />
-                      <a
-                        href={`mailto:${store.email}`}
-                        className="text-sm text-gray-700 transition-colors hover:text-black"
-                      >
-                        {store.email}
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <AtSign size={14} className="shrink-0 text-gray-400" />
-                      <span className="text-sm text-gray-700">{store.instagram}</span>
-                    </div>
+                    {addressLine && (
+                      <div className="flex items-start gap-3">
+                        <MapPin size={14} className="mt-0.5 shrink-0 text-gray-400" />
+                        <span className="text-sm text-gray-700">{addressLine}</span>
+                      </div>
+                    )}
+                    {store.phone && (
+                      <div className="flex items-center gap-3">
+                        <Phone size={14} className="shrink-0 text-gray-400" />
+                        <a
+                          href={`tel:${store.phone}`}
+                          className="text-sm text-gray-700 transition-colors hover:text-black"
+                        >
+                          {store.phone}
+                        </a>
+                      </div>
+                    )}
+                    {store.email && (
+                      <div className="flex items-center gap-3">
+                        <Mail size={14} className="shrink-0 text-gray-400" />
+                        <a
+                          href={`mailto:${store.email}`}
+                          className="text-sm text-gray-700 transition-colors hover:text-black"
+                        >
+                          {store.email}
+                        </a>
+                      </div>
+                    )}
+                    {store.instagram && (
+                      <div className="flex items-center gap-3">
+                        <AtSign size={14} className="shrink-0 text-gray-400" />
+                        <span className="text-sm text-gray-700">{store.instagram}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -207,7 +221,7 @@ export function StoreCard({ store }: { store: Store }) {
                   <p className="mb-3 text-xs font-bold tracking-widest uppercase">{L.sectionHours}</p>
                   <div className="flex flex-col gap-2">
                     {store.hours.map((h) => (
-                      <div key={h.day} className="flex items-center justify-between text-sm">
+                      <div key={`${h.day}|${h.time}`} className="flex items-center justify-between text-sm">
                         <span className="text-gray-500">{h.day}</span>
                         <span className="font-semibold">{h.time}</span>
                       </div>
@@ -229,6 +243,7 @@ export function StoreCard({ store }: { store: Store }) {
                 </div>
 
                 <div className="flex gap-3 pt-1 pb-2">
+                  {store.mapUrl && (
                   <a
                     href={store.mapUrl}
                     target="_blank"
@@ -238,6 +253,7 @@ export function StoreCard({ store }: { store: Store }) {
                     <Navigation size={13} />
                     {L.ctaGetDirections}
                   </a>
+                  )}
                   <button
                     onClick={closeModal}
                     className="flex flex-1 items-center justify-center gap-2 border border-black px-5 py-3 text-xs font-semibold tracking-widest uppercase transition-colors hover:bg-gray-50 focus-visible:outline-none"

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { clearState, login } from './helpers';
+import { clearState, E2E_USER_DATA, login } from './helpers';
 
 test.describe('Account Page', () => {
   test.beforeEach(async ({ page }) => {
@@ -19,7 +19,7 @@ test.describe('Account Page', () => {
 
   test.describe('My Data tab', () => {
     test('shows user profile info', async ({ page }) => {
-      await expect(page.locator('text=/jane|test@test/i').first()).toBeVisible({ timeout: 5000 });
+      await expect(page.getByText(E2E_USER_DATA.profile).filter({ visible: true }).first()).toBeVisible({ timeout: 5000 });
     });
   });
 
@@ -30,7 +30,7 @@ test.describe('Account Page', () => {
         await ordersTab.click();
         await page.waitForTimeout(500);
         // Should show order entries
-        await expect(page.locator('text=/OE-|delivered|processing/i').first()).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=/OE-|delivered|processing/i').filter({ visible: true }).first()).toBeVisible({ timeout: 5000 });
       }
     });
   });
@@ -41,7 +41,7 @@ test.describe('Account Page', () => {
       if (await addrTab.isVisible()) {
         await addrTab.click();
         await page.waitForTimeout(500);
-        await expect(page.locator('text=/baker|oxford/i').first()).toBeVisible({ timeout: 5000 });
+        await expect(page.getByText(E2E_USER_DATA.savedAddress).filter({ visible: true }).first()).toBeVisible({ timeout: 5000 });
       }
     });
   });
@@ -52,7 +52,7 @@ test.describe('Account Page', () => {
       if (await bonusTab.isVisible()) {
         await bonusTab.click();
         await page.waitForTimeout(500);
-        await expect(page.locator('text=/silver|gold|bronze|platinum|points|bonus/i').first()).toBeVisible({
+        await expect(page.locator('text=/silver|gold|bronze|platinum|points|bonus/i').filter({ visible: true }).first()).toBeVisible({
           timeout: 5000,
         });
       }
@@ -65,7 +65,7 @@ test.describe('Account Page', () => {
       if (await subTab.isVisible()) {
         await subTab.click();
         await page.waitForTimeout(500);
-        await expect(page.locator('text=/newsletter|notifications|email/i').first()).toBeVisible({ timeout: 5000 });
+        await expect(page.locator('text=/newsletter|notifications|email/i').filter({ visible: true }).first()).toBeVisible({ timeout: 5000 });
       }
     });
   });
@@ -264,7 +264,7 @@ test.describe('Account — Not logged in', () => {
     await page.reload();
     await page.waitForLoadState('networkidle');
     const loginPrompt = page.locator('text=/sign in|log in|create account/i').first();
-    const accountContent = page.locator('text=/my data|jane/i').first();
+    const accountContent = page.locator('text=/my data/i').first();
     const hasLogin = await loginPrompt.isVisible().catch(() => false);
     const hasAccount = await accountContent.isVisible().catch(() => false);
     expect(hasLogin || hasAccount).toBeTruthy();
@@ -297,11 +297,12 @@ test.describe('Account — Mobile', () => {
     await login(page);
     await page.goto('/account');
     await page.waitForLoadState('networkidle');
-    const menuToggle = page.getByRole('button', { name: /menu|sections|navigate/i }).first();
-    if (await menuToggle.isVisible()) {
-      await menuToggle.click();
-      await page.waitForTimeout(300);
-      await menuToggle.click();
-    }
+    // The account's own section switcher — not the header's "Open menu", which opens the site drawer over the page.
+    const menuToggle = page.getByTestId('account-mobile-nav-toggle');
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
+    await menuToggle.click();
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
+    await menuToggle.click();
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
   });
 });

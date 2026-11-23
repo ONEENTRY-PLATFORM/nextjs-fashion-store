@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { clearState, gotoProduct, login, selectFirstAvailableSize, VALID_CREDS } from './helpers';
+import { clearState, E2E_USER_DATA, gotoProduct, login, selectFirstAvailableSize, VALID_CREDS } from './helpers';
 
 // Helper: add an item to cart and go to checkout
 async function setupCheckout(page: Page) {
@@ -93,8 +93,12 @@ test.describe('Checkout — Delivery', () => {
     const pickupOption = page.locator('text=/store pickup|pick ?up/i').first();
     if (await pickupOption.isVisible()) {
       await pickupOption.click();
-      // Store dropdown should appear
-      await expect(page.locator('text=/oxford|covent|canary/i').first()).toBeVisible({ timeout: 3000 });
+      // The picker shows a store from the CMS (the default is the first by position). This used to pass
+      // on "Oxford" found in a *borrowed* mock address under King's Road; now that store has none.
+      await expect(page.getByTestId('store-picker-toggle')).toHaveText(
+        /oxford|covent|canary|westfield|king'?s road/i,
+        { timeout: 5000 },
+      );
     }
   });
 
@@ -102,17 +106,20 @@ test.describe('Checkout — Delivery', () => {
     await page.goto('/');
     await login(page);
     await setupCheckout(page);
-    // Should see saved addresses (Baker Street, Oxford Street)
-    await expect(page.locator('text=/baker|oxford/i').first()).toBeVisible({ timeout: 5000 });
+    // Should see the test user's saved addresses
+    await expect(page.getByText(E2E_USER_DATA.savedAddress).first()).toBeVisible({ timeout: 5000 });
   });
 });
 
 test.describe('Checkout — Payment', () => {
   test('payment page shows payment methods', async ({ page }) => {
+    // The payment step sends an empty cart back to `/cart`, so put something in it first.
+    await setupCheckout(page);
     await page.goto('/checkout/payment');
     await page.waitForLoadState('networkidle');
+    await expect(page).toHaveURL(/checkout\/payment/);
     const methods = page.locator('text=/cash|card|apple|google|qr|installment/i');
-    expect(await methods.count()).toBeGreaterThan(0);
+    await expect(methods.filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 });
   });
 
   test('card payment form validates fields', async ({ page }) => {
@@ -274,7 +281,7 @@ test.describe('Checkout — Delivery extras', () => {
       await page.locator('button:has-text("Log In")').click();
       await page.waitForTimeout(1000);
       // Saved addresses should appear
-      await expect(page.locator('text=/baker|oxford/i').first()).toBeVisible({ timeout: 5000 });
+      await expect(page.getByText(E2E_USER_DATA.savedAddress).first()).toBeVisible({ timeout: 5000 });
     }
   });
 
@@ -320,14 +327,16 @@ test.describe('Checkout — Delivery navigation', () => {
     const guestBtn = page.getByRole('button', { name: /continue as guest/i }).first();
     if (await guestBtn.isVisible()) await guestBtn.click();
     await page.waitForTimeout(500);
+    // Testids, not placeholders: the placeholders are CMS copy ("Jane Smith", "Street name and number"),
+    // and a loose regex also caught the footer's newsletter field.
     const fields = {
-      name: page.getByPlaceholder(/full name/i).or(page.locator('input[name="fullName"]')),
-      phone: page.getByPlaceholder(/phone/i).or(page.locator('input[name="phone"]')),
+      name: page.getByTestId('addr-fullName'),
+      phone: page.getByTestId('addr-phone'),
       // Guest checkout requires email — surface it via the "email" placeholder or type=email input.
-      email: page.locator('input[type="email"]').first(),
-      line1: page.getByPlaceholder(/address|street/i).or(page.locator('input[name="line1"]')),
-      city: page.getByPlaceholder(/city/i).or(page.locator('input[name="city"]')),
-      post: page.getByPlaceholder(/post/i).or(page.locator('input[name="postcode"]')),
+      email: page.locator('main input[type="email"]').first(),
+      line1: page.getByTestId('addr-line1'),
+      city: page.getByTestId('addr-city'),
+      post: page.getByTestId('addr-postcode'),
     };
     if (await fields.name.isVisible()) await fields.name.fill('Test User');
     if (await fields.phone.isVisible()) await fields.phone.fill('+44 123 456 7890');
@@ -445,7 +454,7 @@ test.describe('Checkout — Payment methods', () => {
       if (await name.isVisible()) await name.fill('Test User');
       if (await expiry.isVisible()) await expiry.fill('12/28');
       if (await cvv.isVisible()) await cvv.fill('123');
-      const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+      const placeBtn = page.getByRole('button', { name: /place order/i }).first();
       if (await placeBtn.isVisible()) {
         await placeBtn.click();
         await expect(page).toHaveURL(/confirmation/, { timeout: 5000 });
@@ -504,7 +513,8 @@ test.describe('Checkout — Full logged-in journey', () => {
       .first();
     await sizeBtn.waitFor({ state: 'visible', timeout: 10_000 });
     await sizeBtn.click();
-    const addBtn = page.locator('button:has-text("Add to Cart")');
+    // `.first()`: the PDP also renders the sticky add-to-cart bar's button.
+    const addBtn = page.locator('button:has-text("Add to Cart")').first();
     await addBtn.waitFor({ state: 'visible', timeout: 5000 });
     await addBtn.click();
     // MiniCart opens on add — best-effort dismiss (may not always slide in
@@ -517,10 +527,10 @@ test.describe('Checkout — Full logged-in journey', () => {
     const closeBtn = page.locator('button[aria-label="Close"]').first();
     if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
 
-    // 3. Go to delivery → should see saved addresses (Baker Street / Oxford Street)
+    // 3. Go to delivery → should see the test user's saved addresses
     await page.goto('/checkout/delivery');
     await page.waitForLoadState('networkidle');
-    await expect(page.locator('text=/baker|oxford/i').first()).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(E2E_USER_DATA.savedAddress).first()).toBeVisible({ timeout: 5000 });
 
     // 4. Select saved address and continue
     const continueBtn = page.locator('button:has-text("Continue to Payment")');
@@ -529,12 +539,20 @@ test.describe('Checkout — Full logged-in journey', () => {
     await expect(page).toHaveURL(/payment/, { timeout: 5000 });
 
     // 5. Select cash on delivery and place order
-    const cashOption = page.locator('text=/cash/i').first();
-    if (await cashOption.isVisible()) await cashOption.click();
-    const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+    // The visible "Cash" card: the first `text=/cash/i` match was hidden copy, so card payment stayed selected.
+    // Payment methods and the order preview load from OneEntry after the page paints. Choosing a
+    // method before they land is overwritten by the default, and Place Order stays disabled until
+    // the preview is in — so wait for the button first, then pick Cash, then wait again.
+    // `/place order/` only: the old `/place order|pay|confirm/` matched the stepper's "Payment (current step)" button first.
+    const placeBtn = page.getByRole('button', { name: /place order/i }).first();
+    await expect(placeBtn).toBeEnabled({ timeout: 30_000 });
+    const cashOption = page.getByText(/^cash$/i).filter({ visible: true }).first();
+    await cashOption.click();
+    await expect(placeBtn).toBeEnabled({ timeout: 15_000 });
     if (await placeBtn.isVisible()) {
       await placeBtn.click();
-      await expect(page).toHaveURL(/confirmation/, { timeout: 5000 });
+      // A real order is created in OneEntry — that takes seconds, not milliseconds.
+      await expect(page).toHaveURL(/confirmation/, { timeout: 30_000 });
     }
 
     // 6. Confirmation page shows order ID

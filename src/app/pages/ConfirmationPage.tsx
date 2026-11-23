@@ -6,7 +6,9 @@ import { CheckoutStepper } from '@/app/components/checkout/CheckoutStepper';
 import { ImageWithFallback } from '@/app/components/ui/ImageWithFallback';
 import { ACCENT_WOMEN as ACCENT } from '@/app/constants/colors';
 import { useCart } from '@/app/context/CartContext';
+import { getCmsProductId } from '@/app/data/cms-product-id-map';
 import { useMounted } from '@/app/hooks/useMounted';
+import { formatBonusPoints, usePurchaseBonusEstimate } from '@/app/hooks/usePurchaseBonusEstimate';
 import { fmt } from '@/app/utils/formatPrice';
 import { useRouter } from '@/lib/i18n/navigation';
 import { useDict, useT } from '@/lib/oneentry/labels/DictContext';
@@ -84,6 +86,11 @@ export function ConfirmationPage({ successMessage }: ConfirmationPageProps = {})
   const [orderId, setOrderId] = useState<string | null>(null);
   // Snapshot of the actually-charged amount stashed by PaymentPage.
   const [paidTotal, setPaidTotal] = useState<number | null>(null);
+  // The bag is cleared right after mount, so the lines the bonus is computed on are taken once, from the order as placed.
+  const [bonusLines, setBonusLines] = useState(() =>
+    items.map((i) => ({ productId: getCmsProductId(i.id), total: i.price * i.quantity })),
+  );
+  const [placedTotal] = useState(total);
 
   const lHeading = useT('checkout_confirmed_titel', successMessage || L.heading);
   const lSub = useT('checkout_confirmed_text', L.subheading);
@@ -107,6 +114,7 @@ export function ConfirmationPage({ successMessage }: ConfirmationPageProps = {})
   ];
 
   const mounted = useMounted();
+  const bonusEstimate = usePurchaseBonusEstimate(paidTotal ?? placedTotal, bonusLines);
   // The handoff keys are consumed on read, so this effect must run its read exactly once per mounted component.
   // second found an empty slot and replaced it with a random `OE-XXXXXXXX` —
   // the receipt showed a fake number and `$0` worth of loyalty points.
@@ -142,6 +150,23 @@ export function ConfirmationPage({ successMessage }: ConfirmationPageProps = {})
       setPaidTotal(savedTotal);
       try {
         sessionStorage.removeItem('oe_last_order_total');
+      } catch {
+        /* ignore */
+      }
+      // The payment step clears the bag before navigating here, so the order's lines come from its handoff.
+      try {
+        const raw = sessionStorage.getItem('oe_last_order_lines');
+        sessionStorage.removeItem('oe_last_order_lines');
+        const parsed: unknown = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(parsed)) {
+          setBonusLines(
+            parsed.flatMap((l: { productId?: unknown; total?: unknown }) =>
+              typeof l?.total === 'number'
+                ? [{ productId: typeof l.productId === 'number' ? l.productId : null, total: l.total }]
+                : [],
+            ),
+          );
+        }
       } catch {
         /* ignore */
       }
@@ -219,17 +244,19 @@ export function ConfirmationPage({ successMessage }: ConfirmationPageProps = {})
             </div>
           )}
 
-          {/* Loyalty points */}
-          <div className="mb-8 flex items-center justify-center gap-2 border border-accent bg-[#fff8f8] px-6 py-3">
-            <span className="text-base text-accent">★</span>
-            <span className="text-sm text-[#555]">
-              {lLoyaltyPre}{' '}
-              <strong className="text-black">
-                {Math.floor((paidTotal ?? total) * 10)} {lLoyaltyAmt}
-              </strong>{' '}
-              {lLoyaltySuf}
-            </span>
-          </div>
+          {/* Loyalty points — what the platform's rule credits for the amount paid; hidden when that cannot be known. */}
+          {bonusEstimate !== null && (
+            <div className="mb-8 flex items-center justify-center gap-2 border border-accent bg-[#fff8f8] px-6 py-3">
+              <span className="text-base text-accent">★</span>
+              <span className="text-sm text-[#555]">
+                {lLoyaltyPre}{' '}
+                <strong className="text-black">
+                  {formatBonusPoints(bonusEstimate)} {lLoyaltyAmt}
+                </strong>{' '}
+                {lLoyaltySuf}
+              </span>
+            </div>
+          )}
 
           {/* CTAs */}
           <div className="flex flex-col justify-center gap-3 sm:flex-row">

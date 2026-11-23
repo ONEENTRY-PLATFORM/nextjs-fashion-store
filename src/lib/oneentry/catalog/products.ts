@@ -1,12 +1,22 @@
-import { unstable_cache } from 'next/cache';
 import type { IAttributeValue, IAttributeValues, ILocalizeInfo, IProductsEntity } from 'oneentry/types';
 import { cache } from 'react';
 
 import { REVALIDATE_PRODUCT } from '@/lib/isr';
 import { attributesForLang } from '@/lib/oneentry/attributes';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { degraded, fallbackFor, isDegraded } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { applyProductDiscount, loadProductDiscounts } from '@/lib/oneentry/discounts/product-discount';
-import { blurByUrl, getApi, getApiSafe, getImages, isError, type OeImage } from '@/lib/oneentry/index';
+import {
+  blurByUrl,
+  getApi,
+  getApiSafe,
+  getImages,
+  isError,
+  type OeImage,
+  OneEntryUnavailableError,
+  throwIfTransient,
+} from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { logCaught } from '@/lib/oneentry/log';
 import { withTiming } from '@/lib/oneentry/profiling';
@@ -19,6 +29,15 @@ import { PRODUCTS_TAG, productTag } from './product-tags';
 export interface CatalogProduct {
   id: number;
   title: string;
+  /**
+   * Whether the product shows its aggregated rating (stars, average, distribution). `false` only
+   * when an editor switched it off on the rating form's module config (`showAggregatedRating`,
+   * SDK 1.0.180); unset (`null`) keeps the rating visible, as before the flag existed.
+   */
+  showAggregatedRating: boolean;
+  /** Platform-computed rating (`rating.averageValue` / `rating.votes`); 0 votes when nobody rated. */
+  ratingAverage: number;
+  ratingVotes: number;
   description: string;
   statusIdentifier: string;
   price: number;
@@ -266,6 +285,46 @@ function normalizeCategoryPath(raw: string): string {
   return `/${trimmed}`;
 }
 
+/** The price a card shows: the sale price when one applies. Sorting by `price` alone put $152 sale items among the $159 ones. */
+const shownPrice = (p: CatalogProduct): number =>
+  p.salePrice !== undefined && p.salePrice < p.price ? p.salePrice : p.price;
+
+/**
+ * Order a catalog listing. `featured` keeps the CMS order. `new` and `popularity` used to fall through
+ * to it as well; they now lift NEW-tagged items, and bestsellers then the most-rated ones. Stable: ties
+ * keep the CMS order.
+ */
+export function sortCatalog(items: CatalogProduct[], sort: string | undefined): CatalogProduct[] {
+  const tagged = (p: CatalogProduct, tag: string) => p.tag.trim().toUpperCase() === tag;
+  switch (sort) {
+    case 'price_asc':
+      return [...items].sort((a, b) => shownPrice(a) - shownPrice(b));
+    case 'price_desc':
+      return [...items].sort((a, b) => shownPrice(b) - shownPrice(a));
+    case 'new':
+      return [...items].sort((a, b) => Number(tagged(b, 'NEW')) - Number(tagged(a, 'NEW')));
+    case 'popularity':
+      return [...items].sort(
+        (a, b) =>
+          Number(tagged(b, 'BESTSELLER')) - Number(tagged(a, 'BESTSELLER')) ||
+          b.ratingVotes - a.ratingVotes ||
+          b.ratingAverage - a.ratingAverage,
+      );
+    default:
+      return items;
+  }
+}
+
+/** Form whose module config carries the rating settings of a product (see `reviews.ts`). */
+const RATING_FORM_MARKER = 'review_rating';
+
+/** `false` only when the rating form's config explicitly hides the aggregated rating; `null`/absent means shown. */
+function showsAggregatedRating(raw: RawProduct): boolean {
+  const configs = Array.isArray(raw.moduleFormConfigs) ? raw.moduleFormConfigs : [];
+  const rating = configs.find((c) => c?.formIdentifier === RATING_FORM_MARKER);
+  return rating?.showAggregatedRating !== false;
+}
+
 const normalize = (raw: RawProduct, lang: Lang): CatalogProduct => {
   const attrs = pickAttributes(raw, lang);
   // Real attribute markers in the live tenant (snapshot from /inspect-api): gallery, brand, colors, sizes, material, style, label, season, brand_country, fit, lining_material, description, sku, title, currency, price, tags.
@@ -304,7 +363,11 @@ const normalize = (raw: RawProduct, lang: Lang): CatalogProduct => {
   }
   return {
     id: raw.id ?? 0,
-    title: productName || titleOf(raw, lang),
+    // An untranslated product comes back with empty `localizeInfos` (CMS-1168); the SKU beats an unnamed card.
+    title: productName || titleOf(raw, lang) || skuAttr || asString(raw.sku),
+    showAggregatedRating: showsAggregatedRating(raw),
+    ratingAverage: Number(raw.rating?.averageValue) || 0,
+    ratingVotes: Number(raw.rating?.votes) || 0,
     description,
     statusIdentifier: asString(raw.statusIdentifier),
     price: priceRaw ? asNumber(priceRaw) : asNumber(raw.price),
@@ -362,7 +425,8 @@ async function fetchFullCatalog(lang: Lang): Promise<CatalogProduct[] | null> {
         if (sp !== undefined) p.salePrice = sp;
       }
     }
-    return normalized;
+    // Without the full rule set some sale prices are missing: serve it, but do not keep it.
+    return isDegraded(rules) ? degraded(normalized) : normalized;
   } catch (err) {
     logCaught(`products.fetchFullCatalog(${lang})`, err);
     return null;
@@ -378,7 +442,7 @@ const loadFullCatalog = cache(async (lang: Lang): Promise<CatalogProduct[] | nul
   const p = fetchFullCatalog(lang)
     .then((value) => {
       // Only cache successful fetches — a null (outage) shouldn't lock in for 5 minutes; the next request should retry.
-      if (value !== null) fullCatalogCache.set(lang, { at: Date.now(), value });
+      if (value !== null && !isDegraded(value)) fullCatalogCache.set(lang, { at: Date.now(), value });
       return value;
     })
     .finally(() => {
@@ -468,14 +532,14 @@ export const loadProducts = withTiming(
     // For id lookups we always need raw variants — return the variant rows.
     if (opts.ids && opts.ids.length > 0) {
       const all = await loadFullCatalog(lang);
-      if (all === null) return { total: 0, items: [], fromCms: false };
+      if (all === null) return degraded({ total: 0, items: [], fromCms: false });
       const set = new Set(opts.ids);
       const filtered = all.filter((p) => set.has(p.id));
       return { total: filtered.length, items: filtered.slice(offset, offset + limit), fromCms: true };
     }
 
     const initial = await loadFullCatalog(lang);
-    if (initial === null) return { total: 0, items: [], fromCms: false };
+    if (initial === null) return degraded({ total: 0, items: [], fromCms: false });
     let all = initial;
     if (opts.categoryPath) {
       const needle = opts.categoryPath.toLowerCase();
@@ -500,11 +564,13 @@ export const loadProducts = withTiming(
 // Targeted single-product fetch — replaces a full 2000-item catalog dump (~30 MB) with a single OE call that returns the requested product only.
 // `unstable_cache` freezes its tags at construction, so the per-product tag needs one instance per id; the cache itself still keys on `keyParts`.
 const cachedGetProductById = (id: number) =>
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: string): Promise<RawProduct | null> => {
       const api = getApiSafe();
       if (!api) return null;
       const result = await getApi().Products.getProductById(id, lang);
+      // A failed read throws instead of caching `null`: cached, it served "product not found" over a live product for the whole TTL.
+      throwIfTransient(result, `product ${id}`);
       if (isError(result)) return null;
       return result;
     },
@@ -514,12 +580,12 @@ const cachedGetProductById = (id: number) =>
 
 // Related products via OE's dedicated endpoint (linked in admin panel).
 const cachedGetRelated = (id: number) =>
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: string): Promise<RawProduct[]> => {
       const api = getApiSafe();
       if (!api) return [];
       const result = await getApi().Products.getRelatedProductsById(id, lang);
-      if (isError(result)) return [];
+      if (isError(result)) return fallbackFor(result, (): RawProduct[] => []);
       // Declared as `{ items }`; some tenants answer with the bare array.
       return Array.isArray(result) ? (result as RawProduct[]) : (result.items ?? []);
     },
@@ -532,12 +598,12 @@ const cachedGetRelated = (id: number) =>
 const MAX_PRODUCT_TAGS = 64;
 const cachedGetByIds = (ids: number[]) => {
   const idsCsv = ids.join(',');
-  return unstable_cache(
+  return cacheUnlessDegraded(
     async (lang: string): Promise<RawProduct[]> => {
       const api = getApiSafe();
       if (!api || !idsCsv) return [];
       const result = await getApi().Products.getProductsByIds(idsCsv, lang);
-      if (isError(result)) return [];
+      if (isError(result)) return fallbackFor(result, (): RawProduct[] => []);
       // OE has repeatedly toggled other list endpoints between flat and `{items, total}`; this one is declared flat.
       if (Array.isArray(result)) return result;
       const wrapped = (result as { items?: unknown }).items;
@@ -569,6 +635,8 @@ export const loadProductById = withTiming(
     };
 
     const relatedRaws = await cachedGetRelated(id)(lang);
+    // A PDP without its colour/size siblings would be cached for the page's whole TTL; fail the render instead, so ISR keeps the last good page.
+    if (isDegraded(relatedRaws)) throw new OneEntryUnavailableError(`related products of ${id}`);
     for (const r of relatedRaws) {
       if (!r) continue;
       push(normalize(r, lang));
@@ -578,6 +646,7 @@ export const loadProductById = withTiming(
       const missing = target.relatedIds.filter((rid) => !seen.has(rid));
       if (missing.length > 0) {
         const byIdsRaws = await cachedGetByIds(missing)(lang);
+        if (isDegraded(byIdsRaws)) throw new OneEntryUnavailableError(`linked products of ${id}`);
         for (const r of byIdsRaws) {
           if (!r) continue;
           push(normalize(r, lang));
@@ -661,7 +730,7 @@ async function vectorSearchIds(text: string, lang: Lang, limit: number): Promise
   try {
     const result = await getApi().Products.getProductsByVectorSearch({ queryText: text }, lang, 0, limit);
     if (isError(result)) return [];
-    // SDK types the result as `IProductsEntity[]`, but `/vectorSearch` ships a `{items, total}` wrapper.
+    // `indexReady: false` means the index is not built yet, not "no matches" — the quick search below still runs.
     const items = extractProductIdList(result);
     return items.map((p) => p.id ?? 0).filter((n) => n > 0);
   } catch (err) {
@@ -671,6 +740,8 @@ async function vectorSearchIds(text: string, lang: Lang, limit: number): Promise
 }
 
 async function quickSearchIds(text: string, lang: Lang): Promise<number[]> {
+  // `_` and `%` are LIKE wildcards on this endpoint: a query made only of them matches every product.
+  if (text.replace(/[_%\s]/g, '').length < 2) return [];
   const api = getApiSafe();
   if (!api) return [];
   try {
@@ -854,8 +925,7 @@ async function _loadFilteredProducts(opts: LoadFilteredProductsOptions): Promise
 
   all = aggregateByName(all, byId);
 
-  if (opts.filters.sort === 'price_asc') all = [...all].sort((a, b) => a.price - b.price);
-  if (opts.filters.sort === 'price_desc') all = [...all].sort((a, b) => b.price - a.price);
+  all = sortCatalog(all, opts.filters.sort);
 
   const offset = (page - 1) * limit;
   return {
@@ -865,4 +935,28 @@ async function _loadFilteredProducts(opts: LoadFilteredProductsOptions): Promise
     limit,
     fromCms: true,
   };
+}
+
+/**
+ * Attribute markers that carry a value on each product, for rules that test "attribute exists"
+ * (the `purchase-of-goods` bonus rule does). Products OneEntry did not return are absent from the map.
+ */
+export async function loadProductAttributeMarkers(ids: number[], langArg?: Lang): Promise<Map<number, Set<string>>> {
+  const lang = langArg ?? (await currentCmsLocale());
+  const validIds = [...new Set(ids.filter((n) => Number.isFinite(n) && n > 0))];
+  const out = new Map<number, Set<string>>();
+  if (validIds.length === 0 || !getApiSafe()) return out;
+  const raws = await cachedGetByIds(validIds)(lang);
+  for (const raw of raws) {
+    if (typeof raw?.id !== 'number') continue;
+    const attrs = pickAttributes(raw, lang) as Record<string, { value?: unknown } | undefined>;
+    const filled = Object.entries(attrs)
+      .filter(([, a]) => {
+        const v = a?.value;
+        return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
+      })
+      .map(([marker]) => marker);
+    out.set(raw.id, new Set(filled));
+  }
+  return out;
 }

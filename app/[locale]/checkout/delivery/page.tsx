@@ -10,6 +10,7 @@ import { loadDeliveryMethodInfo, loadParcelLockers } from '@/lib/oneentry/checko
 import { buildDeliveryDates, loadDeliverySchedule } from '@/lib/oneentry/checkout/delivery-schedule';
 import { DeliveryMethodInfoProvider } from '@/lib/oneentry/checkout/DeliveryMethodInfoContext';
 import { CHECKOUT_FORM_MARKERS, CHECKOUT_ORDER_FORMS } from '@/lib/oneentry/checkout/forms';
+import { failRenderIfDegraded } from '@/lib/oneentry/degraded';
 import { entityOptionIds } from '@/lib/oneentry/forms/field-lookup';
 import type { FormContent } from '@/lib/oneentry/forms/form-content';
 import { FormPlaceholdersProvider } from '@/lib/oneentry/forms/FormPlaceholdersContext';
@@ -32,6 +33,16 @@ export default async function Page() {
       loadPageBlocksByUrl('delivery_method'),
       ...CHECKOUT_FORM_MARKERS.map((marker) => loadFormContent(marker)),
     ]);
+  // Checkout must not be cached with the mock stores or a guessed schedule: an order placed from it would reference neither a real store nor a real slot.
+  failRenderIfDegraded(
+    'checkout delivery step',
+    stores,
+    deliveryMethodInfo,
+    parcelLockers,
+    scheduleAuthed,
+    scheduleGuest,
+    ...checkoutForms,
+  );
   // `as const` on the pair keeps `Object.fromEntries` on its typed overload — a plain array falls through to the `any`-returning one.
   const formsByMarker: Record<string, FormContent> = Object.fromEntries(
     CHECKOUT_FORM_MARKERS.map((marker, i) => [marker, checkoutForms[i]] as const),

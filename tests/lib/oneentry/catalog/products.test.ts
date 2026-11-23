@@ -1143,3 +1143,45 @@ describe('normalize — stringValue numeric-attribute fix (via loadProducts)', (
     expect((result.items[0] as { price: number }).price).toBe(55);
   });
 });
+
+describe('showAggregatedRating (SDK 1.0.180)', () => {
+  const product = (id: number, showAggregatedRating?: boolean | null) => ({
+    id,
+    statusIdentifier: 'in_stock',
+    price: 10,
+    localizeInfos: { en_US: { title: `P${id}` } },
+    attributeValues: { en_US: {} },
+    moduleFormConfigs: [
+      { id: 13, formIdentifier: 'review_feedback', showAggregatedRating: false },
+      ...(showAggregatedRating === undefined ? [] : [{ id: 12, formIdentifier: 'review_rating', showAggregatedRating }]),
+    ],
+  });
+
+  it('hides the rating only when the rating form config switches it off', async () => {
+    getProducts.mockResolvedValue({ total: 4, items: [product(1, false), product(2, true), product(3, null), product(4)] });
+    const { loadProducts } = await importFresh();
+    const { items } = await loadProducts({ limit: 10, unique: false });
+    const byId = Object.fromEntries(items.map((p) => [p.id, p.showAggregatedRating]));
+    // The feedback form's `false` does not count — only the rating form's setting does; unset means shown.
+    expect(byId).toEqual({ 1: false, 2: true, 3: true, 4: true });
+  });
+});
+
+describe('sortCatalog', () => {
+  const p = (id: number, price: number, extra: Partial<{ salePrice: number; tag: string; ratingVotes: number }> = {}) =>
+    ({ id, price, tag: '', ratingVotes: 0, ratingAverage: 0, ...extra }) as never;
+
+  it('orders by the price the card shows, sale price included', async () => {
+    const { sortCatalog } = await importFresh();
+    const sorted = sortCatalog([p(1, 159), p(2, 169, { salePrice: 152.1 }), p(3, 155)], 'price_asc');
+    expect(sorted.map((x: { id: number }) => x.id)).toEqual([2, 3, 1]);
+  });
+
+  it('lifts NEW-tagged items for "new" and bestsellers for "popularity", keeping the CMS order otherwise', async () => {
+    const { sortCatalog } = await importFresh();
+    const items = [p(1, 10), p(2, 10, { tag: 'NEW' }), p(3, 10, { tag: 'BESTSELLER' }), p(4, 10, { ratingVotes: 5 })];
+    expect(sortCatalog(items, 'new').map((x: { id: number }) => x.id)).toEqual([2, 1, 3, 4]);
+    expect(sortCatalog(items, 'popularity').map((x: { id: number }) => x.id)).toEqual([3, 4, 1, 2]);
+    expect(sortCatalog(items, 'featured')).toBe(items);
+  });
+});

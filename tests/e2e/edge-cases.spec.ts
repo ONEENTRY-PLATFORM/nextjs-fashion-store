@@ -59,11 +59,22 @@ test.describe('Edge Cases & Adversarial', () => {
         await page.goto(url);
         await page.waitForLoadState('domcontentloaded');
       }
-      await page.goBack();
-      await page.waitForLoadState('domcontentloaded');
-      await page.goBack();
-      await page.waitForLoadState('domcontentloaded');
-      await page.goForward();
+      // A history hop can still be aborted by the browser itself when the page it leaves starts a
+      // client-side navigation of its own (the PDP rewrites its URL with the selected variant).
+      // That `ERR_ABORTED` comes from Chromium, not the app: wait for the hop to land, retrying once.
+      const hop = async (move: () => Promise<unknown>, expected: (url: URL) => boolean) => {
+        try {
+          await move();
+        } catch (error) {
+          if (!String(error).includes('ERR_ABORTED')) throw error;
+        }
+        await expect(page).toHaveURL(expected, { timeout: 15_000 });
+        await page.waitForLoadState('domcontentloaded');
+      };
+      const onCatalog = (u: URL) => u.pathname.endsWith('/women/clothing');
+      await hop(() => page.goBack(), onCatalog);
+      await hop(() => page.goBack(), (u) => u.pathname === '/' || /^\/[a-z]{2}\/?$/.test(u.pathname));
+      await hop(() => page.goForward(), onCatalog);
       await expect(page.locator('body')).toBeVisible();
     });
 
@@ -337,9 +348,14 @@ test.describe('Edge Cases & Adversarial', () => {
       const images = page.locator('img');
       const count = await images.count();
       for (let i = 0; i < Math.min(count, 10); i++) {
-        const alt = await images.nth(i).getAttribute('alt');
+        const img = images.nth(i);
+        const alt = await img.getAttribute('alt');
         assertPresent(alt, `alt attribute of image #${i}`);
-        expect(alt.length).toBeGreaterThan(0);
+        // A decorative image (the grid-toggle icons inside labelled buttons) is correctly `alt=""` +
+        // `aria-hidden`; only an image that carries meaning needs text.
+        const decorative =
+          (await img.getAttribute('aria-hidden')) === 'true' || (await img.getAttribute('role')) === 'presentation';
+        if (!decorative) expect(alt.length, `alt text of image #${i}`).toBeGreaterThan(0);
       }
     });
 
@@ -489,9 +505,13 @@ test.describe('Edge Cases & Adversarial', () => {
     test('all category tabs produce results', async ({ page }) => {
       await page.goto('/new');
       await page.waitForLoadState('networkidle');
-      const tabs = page.locator(
-        'button:has-text("All"), button:has-text("Clothing"), button:has-text("Shoes"), button:has-text("Accessories")',
-      );
+      // Inside `main`: the header's mega-menu triggers carry the same words ("Shoes", "Clothing",
+      // "Accessories"), and clicking those opened a dropdown instead of switching a tab.
+      const tabs = page
+        .locator('main')
+        .locator(
+          'button:has-text("All"), button:has-text("Clothing"), button:has-text("Shoes"), button:has-text("Accessories")',
+        );
       for (let i = 0; i < (await tabs.count()); i++) {
         if (await tabs.nth(i).isVisible()) {
           await tabs.nth(i).click();

@@ -302,7 +302,7 @@ test.describe('Input Validation — Payment Form', () => {
       const cardNum = page.getByPlaceholder(/card number/i).or(page.locator('input[name="cardNumber"]'));
       if (await cardNum.isVisible()) {
         await cardNum.fill('abcd efgh ijkl mnop');
-        const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+        const placeBtn = page.getByRole('button', { name: /place order/i }).first();
         if (await placeBtn.isVisible()) await placeBtn.click();
         await expect(page.locator('text=/valid card|card number|invalid/i').first()).toBeVisible({ timeout: 3000 });
       }
@@ -325,7 +325,7 @@ test.describe('Input Validation — Payment Form', () => {
         if (await expiry.isVisible()) await expiry.fill('12/28');
         const cvv = page.getByPlaceholder(/cvv|cvc/i).or(page.locator('input[name="cvv"]'));
         if (await cvv.isVisible()) await cvv.fill('123');
-        const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+        const placeBtn = page.getByRole('button', { name: /place order/i }).first();
         if (await placeBtn.isVisible()) await placeBtn.click();
         await expect(page.locator('text=/invalid|card number/i').first()).toBeVisible({ timeout: 3000 });
       }
@@ -342,7 +342,7 @@ test.describe('Input Validation — Payment Form', () => {
       const expiry = page.getByPlaceholder(/expiry|MM/i).or(page.locator('input[name="expiry"]'));
       if (await expiry.isVisible()) {
         await expiry.fill('13/99'); // month 13 invalid
-        const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+        const placeBtn = page.getByRole('button', { name: /place order/i }).first();
         if (await placeBtn.isVisible()) await placeBtn.click();
         await expect(page.locator('text=/MM.*YY|expiry|format/i').first()).toBeVisible({ timeout: 3000 });
       }
@@ -364,7 +364,7 @@ test.describe('Input Validation — Payment Form', () => {
       if (await expiry.isVisible()) await expiry.fill('01/20'); // expired
       const cvv = page.getByPlaceholder(/cvv|cvc/i).or(page.locator('input[name="cvv"]'));
       if (await cvv.isVisible()) await cvv.fill('123');
-      const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+      const placeBtn = page.getByRole('button', { name: /place order/i }).first();
       if (await placeBtn.isVisible()) await placeBtn.click();
       await expect(page.locator('text=/expired|past|expiry/i').first()).toBeVisible({ timeout: 3000 });
     }
@@ -380,7 +380,7 @@ test.describe('Input Validation — Payment Form', () => {
       const cvv = page.getByPlaceholder(/cvv|cvc/i).or(page.locator('input[name="cvv"]'));
       if (await cvv.isVisible()) {
         await cvv.fill('abc');
-        const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+        const placeBtn = page.getByRole('button', { name: /place order/i }).first();
         if (await placeBtn.isVisible()) await placeBtn.click();
         await expect(page.locator('text=/CVV|digits|3.*4/i').first()).toBeVisible({ timeout: 3000 });
       }
@@ -397,7 +397,7 @@ test.describe('Input Validation — Payment Form', () => {
       const cvv = page.getByPlaceholder(/cvv|cvc/i).or(page.locator('input[name="cvv"]'));
       if (await cvv.isVisible()) {
         await cvv.fill('12');
-        const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+        const placeBtn = page.getByRole('button', { name: /place order/i }).first();
         if (await placeBtn.isVisible()) await placeBtn.click();
         await expect(page.locator('text=/CVV|digits|3.*4/i').first()).toBeVisible({ timeout: 3000 });
       }
@@ -595,7 +595,7 @@ test.describe('Input Validation — Payment name on card', () => {
       if (await expiry.isVisible()) await expiry.fill('12/28');
       const cvv = page.locator('input[placeholder="•••"]').first();
       if (await cvv.isVisible()) await cvv.fill('123');
-      const placeBtn = page.getByRole('button', { name: /place order|pay|confirm/i }).first();
+      const placeBtn = page.getByRole('button', { name: /place order/i }).first();
       if (await placeBtn.isVisible()) await placeBtn.click();
       await expect(page.locator('text=/required|name.*card/i').first()).toBeVisible({ timeout: 3000 });
     }

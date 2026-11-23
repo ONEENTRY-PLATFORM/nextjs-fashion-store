@@ -1,7 +1,8 @@
 /** Which form module-configs are premoderated, read off the catalog's own configs. */
 import { cache } from 'react';
 
-import { getApiSafe, isError } from '@/lib/oneentry/index';
+import { degraded, isDegraded } from '@/lib/oneentry/degraded';
+import { getApiSafe, isError, isTransientError } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { logCaught } from '@/lib/oneentry/log';
 
@@ -24,7 +25,7 @@ async function fetchModerationMap(): Promise<Map<number, boolean>> {
   if (!api) return map;
   try {
     const products = await api.Products.getProducts([], DEFAULT_LOCALE, { offset: 0, limit: 1 });
-    if (isError(products)) return map;
+    if (isError(products)) return isTransientError(products) ? degraded(map) : map;
     const item = products.items?.[0];
     for (const cfg of item?.moduleFormConfigs ?? []) {
       if (typeof cfg.id === 'number' && typeof cfg.isModerate === 'boolean') {
@@ -33,6 +34,7 @@ async function fetchModerationMap(): Promise<Map<number, boolean>> {
     }
   } catch (err) {
     logCaught('moderation.fetchModerationMap', err);
+    return degraded(map);
   }
   return map;
 }
@@ -51,7 +53,8 @@ export const isConfigModerated = cache(async (configId: number): Promise<boolean
   if (!inflight) {
     inflight = fetchModerationMap()
       .then((value) => {
-        cachedMap = { at: Date.now(), value };
+        // An unread map is used for this call only; the next one asks OneEntry again.
+        if (!isDegraded(value)) cachedMap = { at: Date.now(), value };
         return value;
       })
       .finally(() => {

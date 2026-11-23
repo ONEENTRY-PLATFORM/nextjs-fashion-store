@@ -1,4 +1,3 @@
-import { unstable_cache } from 'next/cache';
 import type {
   IAttributeValues,
   IBlockSlideItem,
@@ -15,7 +14,9 @@ import { REVALIDATE_BLOCK, REVALIDATE_PRODUCT } from '@/lib/isr';
 import { adaptCatalogProductToUiProduct } from '@/lib/oneentry/catalog/adapt';
 import { loadProducts, type LoadProductsOptions } from '@/lib/oneentry/catalog/products';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
-import { getApi, getApiForLang, isError, isOneEntryEnabled } from '@/lib/oneentry/index';
+import { fallbackFor, nullIfUnavailable } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
+import { getApi, getApiForLang, isError, isOneEntryEnabled, throwIfTransient } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { withTiming } from '@/lib/oneentry/profiling';
 
@@ -53,9 +54,11 @@ const PRODUCT_BLOCK_TYPES = new Set([
 ]);
 
 /** Cached SDK read of a block by marker. */
-const getCachedBlock = unstable_cache(
+const getCachedBlock = cacheUnlessDegraded(
   async (marker: string, lang: string, limit: number) => {
     const result = await getApi().Blocks.getBlockByMarker(marker, lang, 0, limit);
+    // A failed read throws (nothing cached) instead of caching "no such block".
+    throwIfTransient(result, `block ${marker}`);
     if (isError(result)) return null;
     return result;
   },
@@ -64,11 +67,11 @@ const getCachedBlock = unstable_cache(
 );
 
 // Trending blocks aren't populated via `getBlockByMarker`.
-const getCachedSlides = unstable_cache(
+const getCachedSlides = cacheUnlessDegraded(
   async (marker: string, lang: string) => {
     // `getSlides` takes no locale argument — the answer comes back in the language the instance was built with, so the locale picks the instance.
     const result = await getApiForLang(lang)?.Blocks.getSlides(marker);
-    if (!result || isError(result)) return [] as IBlockSlideItem[];
+    if (!result || isError(result)) return fallbackFor(result, (): IBlockSlideItem[] => []);
     // Declared as `{ items }`; some tenants answer with the bare array.
     return Array.isArray(result) ? (result as IBlockSlideItem[]) : (result.items ?? []);
   },
@@ -76,10 +79,10 @@ const getCachedSlides = unstable_cache(
   { revalidate: REVALIDATE_BLOCK, tags: ['oe-block'] },
 );
 
-const getCachedTrending = unstable_cache(
+const getCachedTrending = cacheUnlessDegraded(
   async (marker: string, lang: string) => {
     const result = await getApi().Blocks.getTrending(marker, lang);
-    if (isError(result)) return [] as IProductsEntity[];
+    if (isError(result)) return fallbackFor(result, (): IProductsEntity[] => []);
     // Declared as `{ items }`; some tenants answer with the bare array.
     return Array.isArray(result) ? (result as IProductsEntity[]) : (result.items ?? []);
   },
@@ -87,9 +90,10 @@ const getCachedTrending = unstable_cache(
   { revalidate: REVALIDATE_BLOCK, tags: ['oe-block'] },
 );
 
-const getCachedFrequentlyOrdered = unstable_cache(
+const getCachedFrequentlyOrdered = cacheUnlessDegraded(
   async (marker: string, productId: number, lang: string) => {
     const result = await getApi().Blocks.getFrequentlyOrderedProducts(productId, marker, lang);
+    throwIfTransient(result, `frequently ordered for ${productId}`);
     if (isError(result)) return null;
     return result;
   },
@@ -122,16 +126,19 @@ async function getFrequentlyOrderedDedup(
   const key = `${marker}::${productId}::${lang}`;
   const existing = inflight.get(key);
   if (existing) return existing;
-  const p = getCachedFrequentlyOrdered(marker, productId, lang).finally(() => {
+  const p = getCachedFrequentlyOrdered(marker, productId, lang)
+    .catch(nullIfUnavailable)
+    .finally(() => {
     inflight.delete(key);
   });
   inflight.set(key, p);
   return p;
 }
 
-const getCachedPageById = unstable_cache(
+const getCachedPageById = cacheUnlessDegraded(
   async (pageId: number, lang: string) => {
     const result = await getApi().Pages.getPageById(pageId, lang);
+    throwIfTransient(result, `page ${pageId}`);
     if (isError(result)) return null;
     return result;
   },
@@ -149,7 +156,7 @@ async function _loadBlockWithProducts(
   if (!isOneEntryEnabled) return null;
   const lang = options.lang ?? DEFAULT_LOCALE;
 
-  const block = await getCachedBlock(marker, lang, 12);
+  const block = await getCachedBlock(marker, lang, 12).catch(nullIfUnavailable);
   if (!block) return null;
 
   const title = blockTitle(block.localizeInfos, lang);
@@ -171,7 +178,7 @@ async function _loadBlockWithProducts(
     }
     // For blocks with a bigger admin-configured quantity than the default page size, re-fetch with the actual limit.
     if (products.length === 0 && limit !== 12) {
-      const bigger = await getCachedBlock(marker, lang, limit);
+      const bigger = await getCachedBlock(marker, lang, limit).catch(nullIfUnavailable);
       const items = bigger?.similarProducts?.items ?? bigger?.products ?? [];
       const ids2 = items.map((it) => Number(it?.id)).filter((n) => Number.isFinite(n) && n > 0);
       if (ids2.length > 0) {
@@ -213,7 +220,7 @@ export const loadPageBlocksById = withTiming(
   cache(async (pageId: number, langArg?: string): Promise<PageBlock[]> => {
     if (!isOneEntryEnabled) return [];
     const lang = langArg ?? (await currentCmsLocale());
-    const page = await getCachedPageById(pageId, lang);
+    const page = await getCachedPageById(pageId, lang).catch(nullIfUnavailable);
     if (!page) return [];
     // OE has historically shipped `page.blocks` as `string[]` (marker names) but the SDK-normalised payload now returns `Array<{ marker: string, position: number, … }>`. Support both.
     const rawBlocks = Array.isArray(page.blocks) ? (page.blocks as unknown[]) : [];
@@ -239,10 +246,10 @@ export const loadPageBlocksById = withTiming(
 export const HOME_PAGE_ID = 1;
 
 /** Fetch the blocks attached to a page identified by `pageUrl`. */
-const getCachedBlocksByPageUrl = unstable_cache(
+const getCachedBlocksByPageUrl = cacheUnlessDegraded(
   async (pageUrl: string, lang: string) => {
     const result = await getApi().Pages.getBlocksByPageUrl(pageUrl, lang);
-    if (isError(result)) return [] as IPositionBlock[];
+    if (isError(result)) return fallbackFor(result, (): IPositionBlock[] => []);
     // Same array-or-`{items}` tolerance the product paths above already apply.
     const items = Array.isArray(result) ? result : ((result as { items?: unknown })?.items ?? []);
     return (Array.isArray(items) ? items : []) as IPositionBlock[];
@@ -271,10 +278,10 @@ export const loadPageBlocksByUrl = withTiming(
 );
 
 /** Fetch the blocks attached to a specific product entity in OE. */
-const getCachedProductBlocks = unstable_cache(
+const getCachedProductBlocks = cacheUnlessDegraded(
   async (productId: number) => {
     const result = await getApi().Products.getProductBlockById(productId);
-    if (isError(result)) return [] as IProductBlock[];
+    if (isError(result)) return fallbackFor(result, (): IProductBlock[] => []);
     return result.slice();
   },
   ['oe-product-blocks'],
@@ -313,7 +320,7 @@ async function _loadFrequentlyOrderedBlock(
   if (!isOneEntryEnabled) return null;
   if (!Number.isFinite(productId) || productId <= 0) return null;
 
-  const block = await getCachedBlock(marker, lang, 12);
+  const block = await getCachedBlock(marker, lang, 12).catch(nullIfUnavailable);
   const title = blockTitle(block?.localizeInfos, lang);
   const type = block?.type ?? 'frequently_ordered_block';
   const position = Number(block?.position ?? 0);

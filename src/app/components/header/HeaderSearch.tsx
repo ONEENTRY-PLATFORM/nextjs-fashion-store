@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Product } from '@/app/components/product/ProductCard';
 import { trackActivity } from '@/app/utils/track-activity';
-import { useRouter } from '@/lib/i18n/navigation';
+import { useLocale, useRouter } from '@/lib/i18n/navigation';
 import { searchProductsAction } from '@/lib/oneentry/catalog/search-action';
 import { useT } from '@/lib/oneentry/labels/DictContext';
 
@@ -36,6 +36,7 @@ export function HeaderSearch({
   variant?: 'desktop' | 'mobile';
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const lSearching = useT('interface_controls_searching', HS.searching);
   const lNoResults = useT('interface_controls_no_results', HS.noResults);
   const [query, setQuery] = useState('');
@@ -55,14 +56,14 @@ export function HeaderSearch({
     if (term.length < MIN_QUERY_LENGTH) return;
     const timer = setTimeout(async () => {
       const seq = ++requestSeqRef.current;
-      const found = await searchProductsAction(term);
+      const found = await searchProductsAction(term, locale);
       // Ignore out-of-order responses
       if (seq !== requestSeqRef.current) return;
       setHits({ query: term, items: found });
       trackActivity({ type: 'search', query: term, meta: { resultsCount: found.length } });
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, locale]);
 
   // Close dropdown on outside click
   useEffect(() => {

@@ -1,10 +1,11 @@
-import { unstable_cache } from 'next/cache';
 import { isTimeIntervalAttribute } from 'oneentry';
 import type { IAttributeValue, ITimeIntervalPoint } from 'oneentry/types';
 
 import { DELIVERY_TIME_SLOTS } from '@/app/data/checkoutConfig';
 import { REVALIDATE_STORES } from '@/lib/isr';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { degraded, fallbackFor } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { getApi, isError } from '@/lib/oneentry/index';
 import type { Lang } from '@/lib/oneentry/system-text';
 
@@ -76,7 +77,8 @@ async function loadScheduleFor(variant: DeliveryScheduleVariant, lang: Lang): Pr
   const spec = MARKERS[variant];
   try {
     const result = await getApi().AttributesSets.getAttributesByMarker(spec.asetMarker, lang);
-    if (isError(result) || !Array.isArray(result)) return FALLBACK;
+    if (isError(result)) return fallbackFor(result, () => ({ ...FALLBACK }));
+    if (!Array.isArray(result)) return FALLBACK;
 
     // `IAttributesSetsEntity` declares `value` optional (a schema row need not carry one); the SDK's guard is typed for entity attribute values, where it is required. Same runtime shape, so widen rather than re-describe it.
     const dateAttr = result.find((a) => a?.marker === spec.dateAttr) as IAttributeValue | undefined;
@@ -121,12 +123,12 @@ async function loadScheduleFor(variant: DeliveryScheduleVariant, lang: Lang): Pr
       disabledWeekdays,
     };
   } catch {
-    return FALLBACK;
+    return degraded({ ...FALLBACK });
   }
 }
 
 /** Read the delivery-schedule config from OneEntry for a given checkout variant. `lang` is an explicit argument so it forms part of the `unstable_cache` key. */
-const loadDeliveryScheduleCached = unstable_cache(
+const loadDeliveryScheduleCached = cacheUnlessDegraded(
   async (variant: DeliveryScheduleVariant, lang: Lang): Promise<DeliverySchedule> => loadScheduleFor(variant, lang),
   ['oe-delivery-schedule'],
   { revalidate: REVALIDATE_STORES, tags: ['oe-forms'] },

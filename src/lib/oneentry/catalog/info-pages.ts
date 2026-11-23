@@ -1,9 +1,10 @@
-import { unstable_cache } from 'next/cache';
 import type { IPagesEntity } from 'oneentry/types';
 import { cache } from 'react';
 
 import { REVALIDATE_STRUCTURE } from '@/lib/isr';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { getApiSafe, isError } from '@/lib/oneentry/index';
 import type { Lang } from '@/lib/oneentry/system-text';
 
@@ -30,13 +31,13 @@ export const resolveInfoPageSlug = cache(async (path: string, langArg?: Lang): P
 });
 
 /** Slugs of every info page OE holds under the `info` parent, for the sitemap. `lang` is an explicit argument so it forms part of the `unstable_cache` key. */
-const loadInfoPageSlugsCached = unstable_cache(
+const loadInfoPageSlugsCached = cacheUnlessDegraded(
   async (lang: Lang): Promise<string[]> => {
     const api = getApiSafe();
     if (!api) return [];
     try {
       const result = await api.Pages.getChildPagesByParentUrl('info', lang);
-      if (isError(result)) return [];
+      if (isError(result)) return fallbackFor(result, (): string[] => []);
       // Declared as a bare array; the endpoint answers with an `{ items }` container on some tenants.
       const items = (
         Array.isArray(result) ? result : ((result as { items?: IPagesEntity[] } | null)?.items ?? [])
@@ -47,7 +48,7 @@ const loadInfoPageSlugsCached = unstable_cache(
         .map((p) => (typeof p.pageUrl === 'string' ? p.pageUrl.trim() : ''))
         .filter((s) => s.length > 0);
     } catch {
-      return [];
+      return fallbackForThrown((): string[] => []);
     }
   },
   ['oe-info-page-slugs'],

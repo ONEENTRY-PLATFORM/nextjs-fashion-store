@@ -1,10 +1,11 @@
-import { unstable_cache } from 'next/cache';
 import type { IBlockEntity } from 'oneentry/types';
 
 import { REVALIDATE_BLOCK } from '@/lib/isr';
 import { attributesForLang } from '@/lib/oneentry/attributes';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
-import { getApiSafe, getImage, isError } from '@/lib/oneentry/index';
+import { nullIfUnavailable } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
+import { getApiSafe, getImage, isError, OneEntryUnavailableError, throwIfTransient } from '@/lib/oneentry/index';
 import { logCaught } from '@/lib/oneentry/log';
 import { withTiming } from '@/lib/oneentry/profiling';
 import type { Lang } from '@/lib/oneentry/system-text';
@@ -27,12 +28,14 @@ const asString = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** `lang` is an explicit argument, not something the cached body resolves: `unstable_cache` keys on its arguments, so passing it in is what stops two locales from sharing one cache entry. */
 const loadDiscountBannerCached = withTiming(
   'loadDiscountBanner',
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: Lang): Promise<DiscountBannerFromCms | null> => {
       const api = getApiSafe();
       if (!api) return null;
       try {
         const result = await api.Blocks.getBlockByMarker('discount_banner', lang);
+        // A failed read leaves the cache scope by a throw instead of caching "no banner".
+        throwIfTransient(result, 'discount banner');
         if (isError(result)) return null;
         // An unknown marker answers `200` with a `statusCode` body rather than the `IError` the signature promises.
         const raw: (Partial<IBlockEntity> & { statusCode?: number }) | null = result;
@@ -55,8 +58,9 @@ const loadDiscountBannerCached = withTiming(
         if (!banner.image) return null;
         return banner;
       } catch (err) {
+        if (err instanceof OneEntryUnavailableError) throw err;
         logCaught(`discount-banner.loadDiscountBanner(${lang})`, err);
-        return null;
+        throw new OneEntryUnavailableError('discount banner');
       }
     },
     ['oe-discount-banner'],
@@ -66,5 +70,5 @@ const loadDiscountBannerCached = withTiming(
 
 /** Homepage discount banner for the current route's locale. */
 export async function loadDiscountBanner(langArg?: Lang): Promise<DiscountBannerFromCms | null> {
-  return loadDiscountBannerCached(langArg ?? (await currentCmsLocale()));
+  return loadDiscountBannerCached(langArg ?? (await currentCmsLocale())).catch(nullIfUnavailable);
 }

@@ -29,6 +29,7 @@ export const FAVORITES_PAGE_LABELS = {
   itemSingular: 'item',
   itemPlural: 'items',
   moveAllToBag: 'Move All to Bag',
+  needsSizeNotice: 'Choose a size for the items left here — open each one to add it to your bag.',
   clearAll: 'Clear All',
   confirmClear: 'Are you sure?',
   confirmYes: 'Yes',
@@ -55,15 +56,18 @@ export function FavoritesPage({
   pageBlocks?: PageBlock[];
 } = {}) {
   const L = useDict('favorites_page_', FAVORITES_PAGE_LABELS);
-  const { items, clearAll, count } = useWishlist();
+  const { items, clearAll, count, removeItem } = useWishlist();
   const { addItem: addToCart } = useCart();
   const router = useRouter();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  // Set when "Move All to Bag" had to leave items behind because they need a size picked.
+  const [needsSize, setNeedsSize] = useState(false);
   const mounted = useMounted();
   // Every visible string resolves through the OE `favorites_page` set, with the local dictionary as the offline fallback.
   const lItems = useT('favorites_page_items', L.itemPlural);
   const lItem = useT('favorites_page_item', L.itemSingular);
   const lMoveAll = useT('favorites_page_move_all_to_bag', L.moveAllToBag);
+  const lNeedsSize = useT('favorites_page_needs_size', L.needsSizeNotice);
   const lClearAll = useT('favorites_page_clear_all', L.clearAll);
   const lBottom = useT('favorites_page_bottom_link', L.ctaContinue);
   const lCrumbHome = useT('favorites_page_breadcrumb_home', L.breadcrumbHome);
@@ -133,27 +137,33 @@ export function FavoritesPage({
   const handleMoveAllToCart = () => {
     // Forward `originalPrice` so sale items keep the strike-through UX downstream.
     const parsePrice = (s?: string) => parseFloat(String(s ?? '').replace(/[^0-9.]/g, '')) || 0;
-    items
-      .filter((i) => i.inStock)
-      .forEach((item) => {
-        const priceNumber = parsePrice(item.salePrice ?? item.price);
-        const originalPrice = item.salePrice ? parsePrice(item.price) : undefined;
-        const cmsId = extractCmsProductId(item.id);
-        const cartId = cmsId !== null ? String(cmsId) : item.id;
-        addToCart({
-          id: cartId,
-          name: item.name,
-          price: priceNumber,
-          ...(originalPrice !== undefined && { originalPrice }),
-          image: item.image,
-          size: item.selectedSize ?? item.sizes[0] ?? '',
-          color: item.colors[0] ?? '',
-          quantity: 1,
-          brand: item.brand ?? '',
-          sku: cartId,
-        });
+    const inStock = items.filter((i) => i.inStock);
+    // Only items with nothing to choose can be moved blind: a wishlist entry does not know the size,
+    // and picking the first one used to put an XL in the bag. The rest stay, with a hint to pick a size.
+    const movable = inStock.filter((i) => i.sizes.length <= 1);
+    for (const item of movable) {
+      const priceNumber = parsePrice(item.salePrice ?? item.price);
+      const originalPrice = item.salePrice ? parsePrice(item.price) : undefined;
+      const cmsId = extractCmsProductId(item.id);
+      const cartId = cmsId !== null ? String(cmsId) : item.id;
+      addToCart({
+        id: cartId,
+        name: item.name,
+        price: priceNumber,
+        ...(originalPrice !== undefined && { originalPrice }),
+        image: item.image,
+        size: item.sizes[0] ?? '',
+        color: item.colors[0] ?? '',
+        quantity: 1,
+        brand: item.brand ?? '',
+        sku: cartId,
       });
+      // "Move", not "copy": a moved item leaves the wishlist.
+      removeItem(item.id);
+    }
+    setNeedsSize(inStock.length > movable.length);
   };
+
 
   return (
     <div
@@ -196,6 +206,11 @@ export function FavoritesPage({
                 <ShoppingBag size={13} />
                 {lMoveAll}
               </button>
+              {needsSize && (
+                <p role="status" className="text-xs text-gray-500" data-testid="favorites-needs-size">
+                  {lNeedsSize}
+                </p>
+              )}
               {!showClearConfirm ? (
                 <button
                   onClick={() => setShowClearConfirm(true)}

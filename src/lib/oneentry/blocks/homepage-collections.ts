@@ -1,7 +1,8 @@
-import { unstable_cache } from 'next/cache';
 import type { IBlockSlideItem, IBlockSlidesResponse } from 'oneentry/types';
 
 import { REVALIDATE_BLOCK } from '@/lib/isr';
+import { fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { getApiForLang, getImage, isError } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { logCaught } from '@/lib/oneentry/log';
@@ -40,20 +41,20 @@ const normalize = (raw: IBlockSlideItem): HomepageCollectionItem => {
 
 export const loadHomepageCollections = withTiming(
   'loadHomepageCollections',
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: Lang = DEFAULT_LOCALE): Promise<HomepageCollectionItem[]> => {
       // `getSlides` takes no locale argument — see `hero-slides.ts`.
       const api = getApiForLang(lang);
       if (!api) return [];
       try {
         const raw = await api.Blocks.getSlides('homepage_collections');
-        if (isError(raw)) return [];
+        if (isError(raw)) return fallbackFor(raw, (): HomepageCollectionItem[] => []);
         const result = raw as RawSlidesResponse;
         const items = Array.isArray(result) ? result : (result?.items ?? []);
         return items.map(normalize).filter((s) => s.image.length > 0);
       } catch (err) {
         logCaught('homepage-collections.loadHomepageCollections', err);
-        return [];
+        return fallbackForThrown((): HomepageCollectionItem[] => []);
       }
     },
     ['oe-homepage-collections'],

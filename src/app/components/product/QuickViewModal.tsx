@@ -11,6 +11,7 @@ import { useWishlist } from '@/app/context/WishlistContext';
 import { useFocusTrap } from '@/app/hooks/useFocusTrap';
 import { StarRating } from '@/app/pages/product/StarRating';
 import { WriteReviewModal } from '@/app/pages/product/WriteReviewModal';
+import { hexToColorName } from '@/app/utils/colorNames';
 import { canReviewProduct } from '@/app/utils/review-eligibility';
 import { useRouter } from '@/lib/i18n/navigation';
 import { getProductReviewSummary } from '@/lib/oneentry/catalog/reviews-actions';
@@ -81,7 +82,7 @@ export function QuickViewModal() {
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [errors, setErrors] = useState<{ color?: boolean; size?: boolean }>({});
   const [buyBtnHovered, setBuyBtnHovered] = useState(false);
-  const [reviewSummary, setReviewSummary] = useState<{ count: number; avg: number | null } | null>(null);
+  const [reviewSummary, setReviewSummary] = useState<{ count: number; avg: number | null; showAggregated?: boolean } | null>(null);
   const [showWriteReview, setShowWriteReview] = useState(false);
   const [showPurchaseNotice, setShowPurchaseNotice] = useState(false);
   const trapRef = useFocusTrap(isOpen, closeQuickView);
@@ -367,7 +368,8 @@ export function QuickViewModal() {
                 <span className="inline-block h-3 w-40 animate-pulse rounded-sm bg-gray-100" aria-hidden="true" />
               ) : (
                 <>
-                  <StarRating rating={reviewSummary.avg ?? 0} size={14} />
+                  {/* Hidden when the editor switched the aggregated rating off for this product (OE `showAggregatedRating`). */}
+                  {reviewSummary.showAggregated !== false && <StarRating rating={reviewSummary.avg ?? 0} size={14} />}
                   <button
                     onClick={reviewSummary.count === 0 ? startWriteReview : goToReviews}
                     className="text-xs text-gray-500 underline transition-colors hover:text-black"
@@ -575,7 +577,8 @@ export function QuickViewModal() {
                       name: product.name,
                       brand: product.brand ?? '',
                       sku: activeVariant?.sku || product.id,
-                      color: selectedColor !== null ? (product.colors?.[selectedColor] ?? '') : '',
+                      // The swatch value is a hex; the cart line shows a name ("Beige", not "#D2B48C").
+                      color: selectedColor !== null ? hexToColorName(product.colors?.[selectedColor] ?? '') : '',
                       size: selectedSize,
                       quantity: 1,
                       price: cartPrice,

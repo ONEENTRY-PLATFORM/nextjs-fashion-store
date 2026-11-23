@@ -12,6 +12,7 @@ import { extractCmsProductId } from '@/app/data/cms-product-id-map';
 import { useMounted } from '@/app/hooks/useMounted';
 import { fmt } from '@/app/utils/formatPrice';
 import { getOrCreateGuestId } from '@/app/utils/guest-id';
+import { sharedPreviewOrder } from '@/app/utils/shared-preview';
 import { trackActivity } from '@/app/utils/track-activity';
 import { useRouter } from '@/lib/i18n/navigation';
 import { createOrderAction, previewOrderAction, type PreviewOrderResult } from '@/lib/oneentry/auth/actions';
@@ -171,12 +172,16 @@ export function PaymentPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
     let cancelled = false;
     const t = setTimeout(async () => {
       const guestId = isLoggedIn ? undefined : getOrCreateGuestId();
-      const r = await previewOrderAction({
-        products: productsForPreview,
-        bonusAmount,
-        ...(couponCode ? { couponCode } : {}),
-        ...(guestId ? { guestId } : {}),
-      });
+      // Shared with the cart context's own preview; the one taken right before placing the order stays uncached.
+      const r = await sharedPreviewOrder(
+        {
+          products: productsForPreview,
+          bonusAmount,
+          ...(couponCode ? { couponCode } : {}),
+          ...(guestId ? { guestId } : {}),
+        },
+        isLoggedIn ? (user?.email ?? 'user') : (guestId ?? 'guest'),
+      );
       if (cancelled) return;
       if (r.ok) setPreview(r);
       setPreviewFor(previewSignature);
@@ -313,6 +318,11 @@ export function PaymentPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
     // Snapshot the actual charged amount for the Confirmation page.
     try {
       sessionStorage.setItem('oe_last_order_total', String(finalTotal));
+      // …and the lines, which the bonus estimate there is computed on: the bag is already empty by then.
+      sessionStorage.setItem(
+        'oe_last_order_lines',
+        JSON.stringify(items.map((it) => ({ productId: extractCmsProductId(it.id), total: it.price * it.quantity }))),
+      );
     } catch {
       /* ignore */
     }

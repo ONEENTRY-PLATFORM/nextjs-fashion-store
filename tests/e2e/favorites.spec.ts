@@ -183,8 +183,9 @@ test.describe('Favorites / Wishlist', () => {
       await page.waitForLoadState('networkidle');
       await page.goto('/favorites');
       await page.waitForLoadState('networkidle');
-      const items = page.locator('a[href*="/product/"]');
-      expect(await items.count()).toBeGreaterThan(0);
+      // Favourite cards navigate with `router.push`, not `<a href>`, so count them by the
+      // header's "(N items)" counter instead of by product links.
+      await expect(page.getByText(/\(\s*[1-9]\d*\s+items?\s*\)/i).first()).toBeVisible({ timeout: 5000 });
     });
   });
 

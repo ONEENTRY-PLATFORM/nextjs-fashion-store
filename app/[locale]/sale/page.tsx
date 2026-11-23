@@ -9,6 +9,7 @@ import { adaptCatalogProductToUiProduct, saleCategoryFor } from '@/lib/oneentry/
 import { withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
 import { loadProducts } from '@/lib/oneentry/catalog/products';
 import { loadSalePage } from '@/lib/oneentry/catalog/sale-page';
+import { failRenderIfDegraded } from '@/lib/oneentry/degraded';
 
 /** Title/description/keywords/canonical come from the OE `sale` page when an editor filled them. */
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,6 +38,8 @@ export default async function Page() {
     // OE-attached blocks for the `sale` page.
     loadPageBlocksByUrl('sale'),
   ]);
+  // An empty feed from an unanswered read must not become the cached page.
+  failRenderIfDegraded('sale page', products);
   const saleEndsAt = cmsPage?.saleEndsAt ?? null;
   // The full feed ships to the client.
   const initialProducts =

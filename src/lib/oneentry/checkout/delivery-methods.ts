@@ -1,9 +1,9 @@
-import { unstable_cache } from 'next/cache';
-
 import { DELIVERY_PERKS, type ParcelLocker, PICKUP_PERKS } from '@/app/data/checkoutConfig';
 import { REVALIDATE_STORES } from '@/lib/isr';
 import { CHECKOUT_ORDER_FORMS, type CheckoutMethod } from '@/lib/oneentry/checkout/forms';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { degraded, isDegraded } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { selectableEntityOptions, soleFieldOfType } from '@/lib/oneentry/forms/field-lookup';
 import type { FormFieldOption } from '@/lib/oneentry/forms/form-content';
 import { loadFormContent } from '@/lib/oneentry/forms/placeholders';
@@ -85,14 +85,15 @@ const groupPerks = (fields: Record<string, string>): { home: string[]; store: st
   return { home, store, lockerHint: other[0] ?? '' };
 };
 
-/** OE-authored post-order copy for the confirmation page. `lang` is an explicit argument so it forms part of the `unstable_cache` key. */
-const loadCheckoutSuccessMessageCached = unstable_cache(
-  async (lang: Lang): Promise<string | null> => {
+/** OE-authored post-order copy for the confirmation page. `lang` is an explicit argument so it forms part of the `unstable_cache` key. Boxed so an unread form can be marked as a stand-in. */
+const loadCheckoutSuccessMessageCached = cacheUnlessDegraded(
+  async (lang: Lang): Promise<{ message: string | null }> => {
     try {
       const form = await loadFormContent(DELIVERY_METHOD_FORM, lang);
-      return form.successMessage.length > 0 ? form.successMessage : null;
+      if (isDegraded(form)) return degraded({ message: null });
+      return { message: form.successMessage.length > 0 ? form.successMessage : null };
     } catch {
-      return null;
+      return degraded({ message: null });
     }
   },
   ['oe-checkout-success-message'],
@@ -101,20 +102,21 @@ const loadCheckoutSuccessMessageCached = unstable_cache(
 
 /** Checkout success message for the current route's locale. */
 export async function loadCheckoutSuccessMessage(langArg?: Lang): Promise<string | null> {
-  return loadCheckoutSuccessMessageCached(langArg ?? (await currentCmsLocale()));
+  return (await loadCheckoutSuccessMessageCached(langArg ?? (await currentCmsLocale()))).message;
 }
 
 /** Parcel-locker pick-up points, read from the locker order form. `lang` is an explicit argument so it forms part of the `unstable_cache` key. */
-const loadParcelLockersCached = unstable_cache(
+const loadParcelLockersCached = cacheUnlessDegraded(
   async (lang: Lang): Promise<ParcelLocker[]> => {
     try {
       const form = await loadFormContent(CHECKOUT_ORDER_FORMS.locker.authed, lang);
+      if (isDegraded(form)) return degraded([]);
       const field = soleFieldOfType(form, 'entity');
       return selectableEntityOptions(field)
         .filter((o) => o.title.trim().length > 0)
         .map((o) => ({ oeId: o.entityId, name: o.title.trim() }));
     } catch {
-      return [];
+      return degraded([]);
     }
   },
   ['oe-parcel-lockers'],
@@ -127,10 +129,11 @@ export async function loadParcelLockers(langArg?: Lang): Promise<ParcelLocker[]>
 }
 
 /** `lang` is an explicit argument so it forms part of the `unstable_cache` key. */
-const loadDeliveryMethodInfoCached = unstable_cache(
+const loadDeliveryMethodInfoCached = cacheUnlessDegraded(
   async (lang: Lang): Promise<DeliveryMethodInfo> => {
     try {
       const form = await loadFormContent(DELIVERY_METHOD_FORM, lang);
+      if (isDegraded(form)) return degraded({ ...FALLBACK });
       // The order form carries exactly one `list` attribute and that is the method picker.
       const methodField = soleFieldOfType(form, 'list');
       if (!methodField) return FALLBACK;
@@ -147,7 +150,7 @@ const loadDeliveryMethodInfoCached = unstable_cache(
         locker: { ...locker, pinHint: perkLines.lockerHint || FALLBACK.locker.pinHint },
       };
     } catch {
-      return FALLBACK;
+      return degraded({ ...FALLBACK });
     }
   },
   ['oe-delivery-method-info'],

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { CheckoutStepper } from '@/app/components/checkout/CheckoutStepper';
 import { type CartItem, useCart } from '@/app/context/CartContext';
+import { useWishlist } from '@/app/context/WishlistContext';
 import { getCmsProductId } from '@/app/data/cms-product-id-map';
 import { getProductsByIdsAction } from '@/lib/oneentry/catalog/products-action';
 
@@ -18,6 +19,7 @@ type RenderRow = { kind: 'item'; item: CartItem } | { kind: 'bundle'; bundleId: 
 import { PageBlocksRenderer } from '@/app/components/blocks/PageBlocksRenderer';
 import { ACCENT_WOMEN as ACCENT, SALE_COLOR } from '@/app/constants/colors';
 import { useMounted } from '@/app/hooks/useMounted';
+import { formatBonusPoints, usePurchaseBonusEstimate } from '@/app/hooks/usePurchaseBonusEstimate';
 import { fmt } from '@/app/utils/formatPrice';
 import { useRouter } from '@/lib/i18n/navigation';
 import type { PageBlock } from '@/lib/oneentry/blocks/page-blocks';
@@ -120,7 +122,8 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
   const [promoChecked, setPromoChecked] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [promoBusy, setPromoBusy] = useState(false);
-  const [wishlist, setWishlist] = useState<Set<string>>(new Set());
+  // The real wishlist: the heart on a cart row used to toggle local state only, so nothing was saved.
+  const { toggleItem: toggleWishlistItem, isWishlisted } = useWishlist();
   const mounted = useMounted();
   // Per-item real sizes loaded from OE.
   const [sizesById, setSizesById] = useState<Record<string, string[]>>({});
@@ -202,12 +205,18 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
     setSelectedIds(new Set());
   };
 
-  const toggleWishlist = (id: string) => {
-    setWishlist((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  const toggleWishlist = (item: CartItem) => {
+    toggleWishlistItem({
+      id: item.id,
+      name: item.name,
+      brand: item.brand,
+      price: fmt(item.originalPrice ?? item.price),
+      ...(item.originalPrice !== undefined && item.originalPrice > item.price && { salePrice: fmt(item.price) }),
+      image: item.image,
+      colors: item.color ? [item.color] : [],
+      sizes: item.size ? [item.size] : [],
+      inStock: true,
+      ...(item.size && { selectedSize: item.size }),
     });
   };
 
@@ -225,6 +234,11 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
   // Client sale price is baked into `item.price` (catalog / PDP overlay), so the client `total` already reflects the sale.
   const bonusBurned = (preview?.bonusApplied ?? 0) > 0;
   const finalTotal = personalDiscount > 0 || couponDiscount > 0 || bonusBurned ? totalDue : total;
+  const bonusLines = useMemo(
+    () => items.map((i) => ({ productId: getCmsProductId(i.id), total: i.price * i.quantity })),
+    [items],
+  );
+  const bonusEstimate = usePurchaseBonusEstimate(finalTotal, bonusLines);
 
   return (
     <div
@@ -343,10 +357,10 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
                         item={row.item}
                         isLast={isLast}
                         isSelected={selectedIds.has(row.item.id)}
-                        inWishlist={wishlist.has(row.item.id)}
+                        inWishlist={isWishlisted(row.item.id)}
                         availableSizes={sizesById[row.item.id]}
                         onToggleSelect={() => toggleSelect(row.item.id)}
-                        onToggleWishlist={() => toggleWishlist(row.item.id)}
+                        onToggleWishlist={() => toggleWishlist(row.item)}
                         onUpdateSize={(s) => updateSize(row.item.id, s)}
                         onUpdateQuantity={(d) => updateQuantity(row.item.id, d)}
                         onRemove={() => removeItem(row.item.id)}
@@ -457,17 +471,19 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
                     )}
                   </div>
 
-                  {/* Loyalty bonus */}
-                  <div className="flex items-center gap-2 border border-accent bg-[#fff8f8] px-3 py-2.5 text-xs">
-                    <span className="text-accent">★</span>
-                    <span className="text-[#555]">
-                      {lEarnPrefix}{' '}
-                      <strong>
-                        {Math.floor(finalTotal * 10)} {L.loyaltyEarnSuffix}
-                      </strong>{' '}
-                      {lEarnTemplate}
-                    </span>
-                  </div>
+                  {/* Loyalty bonus — the platform's own rule, or nothing: a made-up figure is worse than none. */}
+                  {bonusEstimate !== null && (
+                    <div className="flex items-center gap-2 border border-accent bg-[#fff8f8] px-3 py-2.5 text-xs">
+                      <span className="text-accent">★</span>
+                      <span className="text-[#555]">
+                        {lEarnPrefix}{' '}
+                        <strong>
+                          {formatBonusPoints(bonusEstimate)} {L.loyaltyEarnSuffix}
+                        </strong>{' '}
+                        {lEarnTemplate}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Promo code */}
                   <div>

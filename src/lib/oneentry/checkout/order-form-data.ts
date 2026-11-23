@@ -80,8 +80,11 @@ export function buildOrderFormData(
     const [fromIso, toIso] = slotWindow(payload.deliverySlot, dayIso);
     formData.push({ marker: intervalField.marker, type: intervalField.type, value: [[fromIso, toIso]] });
 
-    // An authed shopper's address is already on their profile; only guests send one with the order.
-    if (payload.isGuest && payload.homeAddress) {
+    // The chosen address travels with the order for guests and signed-in shoppers alike: a profile
+    // holds several addresses, and an order without one did not say which it ships to. Each value
+    // goes only into a field the order form actually has (`pushRole` skips missing roles), so a form
+    // without address fields keeps accepting the order unchanged.
+    if (payload.homeAddress) {
       const address = payload.homeAddress;
       pushRole(formData, form, 'fullName', address.fullName ?? payload.guestContact?.fullName ?? '');
       pushRole(formData, form, 'phone', compactPhone(address.phone ?? payload.guestContact?.phone));

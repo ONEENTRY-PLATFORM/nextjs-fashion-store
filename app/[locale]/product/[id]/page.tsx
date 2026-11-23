@@ -146,10 +146,15 @@ export default async function Page({ params }: Props) {
   })();
   const categoryBreadcrumbs = categoryPathToBreadcrumbs(productCategory, genderHref);
 
-  // Aggregate rating computed from OE product reviews.
+  // Reviews stream in client-side, so at render they are usually empty; the platform's own rating
+  // (`averageValue` / `votes`) is what the structured data publishes. Without votes there is no
+  // rating to publish — a `0 / 0` AggregateRating is invalid and misleads search engines.
   const reviews = product?.reviews ?? [];
   const avgRating =
-    reviews.length > 0 ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10 : 0;
+    reviews.length > 0
+      ? Math.round((reviews.reduce((s, r) => s + r.rating, 0) / reviews.length) * 10) / 10
+      : Math.round(oeProductRaw.ratingAverage * 10) / 10;
+  const ratingCount = reviews.length > 0 ? reviews.length : oeProductRaw.ratingVotes;
 
   const productSpecs = product?.specs ?? [];
   const materialSpec = productSpecs.find(
@@ -174,13 +179,17 @@ export default async function Page({ params }: Props) {
           name: s.label,
           value: s.value,
         })),
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: avgRating,
-          reviewCount: reviews.length,
-          bestRating: 5,
-          worstRating: 1,
-        },
+        // Not published when the editor hid the product's aggregated rating (OE `showAggregatedRating`).
+        ...(oeProductRaw.showAggregatedRating &&
+          ratingCount > 0 && {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: avgRating,
+            ratingCount,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }),
         review: reviews.map((r) => ({
           '@type': 'Review',
           name: r.title,
@@ -281,7 +290,7 @@ export default async function Page({ params }: Props) {
   })();
   const reviewsSlot = (
     <Suspense fallback={<ReviewsSkeleton />}>
-      <ReviewsAsync productId={numericId} />
+      <ReviewsAsync productId={numericId} showAggregatedRating={oeProductRaw.showAggregatedRating} />
     </Suspense>
   );
   const recommendationsSlot = (

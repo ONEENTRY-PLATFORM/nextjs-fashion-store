@@ -1,5 +1,6 @@
 import { cache } from 'react';
 
+import { fallbackFor, fallbackForThrown } from './degraded';
 import { getApiSafe, isError } from './index';
 import { DEFAULT_LOCALE } from './locale';
 import { logCaught } from './log';
@@ -52,7 +53,8 @@ async function fetchSystemSet(marker: string, lang: Lang): Promise<SystemSchema>
   if (!api) return {};
   try {
     const raw = await api.AttributesSets.getAttributeSetByMarker(marker, lang);
-    if (isError(raw)) return {};
+    // Marked when transient, so a cached loader built on these labels does not cache its result either.
+    if (isError(raw)) return fallbackFor(raw, (): SystemSchema => ({}));
     const set = raw as AttributeSet;
     const schema = set?.schema;
     if (schema && typeof schema === 'object' && !Array.isArray(schema)) {
@@ -61,7 +63,7 @@ async function fetchSystemSet(marker: string, lang: Lang): Promise<SystemSchema>
     return {};
   } catch (err) {
     logCaught(`system-text.fetchSystemSet(${marker}, ${lang})`, err);
-    return {};
+    return fallbackForThrown((): SystemSchema => ({}));
   }
 }
 

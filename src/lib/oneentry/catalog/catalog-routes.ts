@@ -1,10 +1,12 @@
-import { unstable_cache } from 'next/cache';
 import type { ILocalizeInfo, IPagesEntity } from 'oneentry/types';
 import { cache } from 'react';
 
 import { REVALIDATE_STRUCTURE } from '@/lib/isr';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
-import { getApiSafe, isError } from '@/lib/oneentry/index';
+import { degraded, fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
+import { getApiSafe, isError, isTransientError } from '@/lib/oneentry/index';
+import { labelFromUrl } from '@/lib/oneentry/localize';
 import type { Lang } from '@/lib/oneentry/system-text';
 
 /** Catalog routes discovered from the OneEntry page tree. */
@@ -48,7 +50,9 @@ function toItems(result: unknown): RawPage[] {
 function pageTitle(page: RawPage): string {
   const localized = page.localizeInfos?.title;
   if (typeof localized === 'string' && localized.trim().length > 0) return localized.trim();
-  return typeof page.title === 'string' ? page.title.trim() : '';
+  if (typeof page.title === 'string' && page.title.trim()) return page.title.trim();
+  // Untranslated into this locale: `localizeInfos` is empty — label the category from its URL.
+  return labelFromUrl(page.pageUrl);
 }
 
 /** Storefront path for a child page. */
@@ -59,13 +63,15 @@ export function catalogRoutePath(parentUrl: string, childUrl: string): string {
 }
 
 /** Read every category the CMS publishes under its catalog roots. */
-const loadCatalogRoutesCached = unstable_cache(
+const loadCatalogRoutesCached = cacheUnlessDegraded(
   async (lang: Lang): Promise<CmsCatalogRoute[]> => {
     const api = getApiSafe();
     if (!api) return [];
     try {
       const rootsResult = await api.Pages.getRootPages(lang);
-      if (isError(rootsResult)) return [];
+      if (isError(rootsResult)) return fallbackFor(rootsResult, (): CmsCatalogRoute[] => []);
+      // One unread root leaves the list incomplete; it is served, but not cached.
+      let partial = false;
       const roots = toItems(rootsResult).filter(
         (p) =>
           p.type === CATALOG_PAGE_TYPE && typeof p.pageUrl === 'string' && !NON_TAXONOMY_ROOTS.has(p.pageUrl.trim()),
@@ -76,7 +82,10 @@ const loadCatalogRoutesCached = unstable_cache(
           const parentUrl = (root.pageUrl ?? '').trim();
           if (!parentUrl) return [];
           const childrenResult = await api.Pages.getChildPagesByParentUrl(parentUrl, lang);
-          if (isError(childrenResult)) return [];
+          if (isError(childrenResult)) {
+            if (isTransientError(childrenResult)) partial = true;
+            return [];
+          }
           return toItems(childrenResult)
             .filter((child) => child.type === CATALOG_PAGE_TYPE && typeof child.pageUrl === 'string')
             .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
@@ -94,10 +103,11 @@ const loadCatalogRoutesCached = unstable_cache(
             });
         }),
       );
-      return perRoot.flat();
+      const routes = perRoot.flat();
+      return partial ? degraded(routes) : routes;
     } catch {
       // A catalog the CMS cannot answer for must not take the route down — the static registry still covers every category that shipped.
-      return [];
+      return fallbackForThrown((): CmsCatalogRoute[] => []);
     }
   },
   ['oe-catalog-routes'],

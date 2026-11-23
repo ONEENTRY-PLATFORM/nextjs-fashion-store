@@ -32,6 +32,10 @@ async function loginAsSeedUser(page: Page): Promise<void> {
 }
 
 test.describe('Playground ↔ Platform wishlist / cart REST integration', () => {
+  // Only meaningful against the local seeded Platform stack described above. On a hosted
+  // OneEntry tenant `NEXT_PUBLIC_API_URL` is not set, the wishlist/cart REST slice is off
+  // (`isWishlistApiEnabled()`), and the seed user does not exist.
+  test.skip(!process.env.NEXT_PUBLIC_API_URL, 'needs the local seeded Platform REST stack (NEXT_PUBLIC_API_URL)');
   // Each test gets an isolated context (default Playwright behaviour),
   // so no manual localStorage clean-up needed. Run sequentially is not
   // required; we keep tests independent.

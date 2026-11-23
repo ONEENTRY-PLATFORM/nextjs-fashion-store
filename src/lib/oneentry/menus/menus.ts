@@ -3,6 +3,7 @@ import { cache } from 'react';
 
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
 import { getApiSafe, isError } from '@/lib/oneentry/index';
+import { labelFromUrl } from '@/lib/oneentry/localize';
 import type { Lang } from '@/lib/oneentry/system-text';
 
 export interface MenuPageNode {
@@ -56,11 +57,13 @@ const pickLocalized = (li: RawLocalize | undefined, lang: Lang): LocalizedFields
 
 const normalizeNode = (raw: RawNode, lang: Lang): MenuPageNode => {
   const info = pickLocalized(raw.localizeInfos, lang);
+  // An item not translated into `lang` arrives with empty `localizeInfos`; label it from its URL rather than render an empty link.
+  const fallback = labelFromUrl(raw.pageUrl);
   return {
     id: raw.id,
     pageUrl: asString(raw.pageUrl),
-    title: asString(info.title),
-    menuTitle: asString(info.menuTitle) || asString(info.title),
+    title: asString(info.title) || fallback,
+    menuTitle: asString(info.menuTitle) || asString(info.title) || fallback,
     parentId: raw.parentId ?? null,
     position: raw.position ?? 0,
     children: (raw.children ?? []).map((c) => normalizeNode(c, lang)),

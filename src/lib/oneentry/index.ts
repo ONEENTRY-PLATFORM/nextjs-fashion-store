@@ -1,6 +1,8 @@
 import { defineOneEntry } from 'oneentry';
 import type { IError } from 'oneentry/types';
 
+import { installTransientRetry } from './transient-retry';
+
 /** Canonical OneEntry SDK entry point (MCP `sdk-init` / `tokens` rules). */
 const PROJECT_URL = process.env.NEXT_PUBLIC_ONEENTRY_URL ?? process.env.ONEENTRY_URL ?? '';
 const APP_TOKEN = process.env.NEXT_PUBLIC_ONEENTRY_TOKEN ?? process.env.ONEENTRY_TOKEN ?? '';
@@ -20,6 +22,9 @@ const DEFAULT_LANG = 'en_US';
 /** `true` when both the project URL and the app token are configured. */
 export const isOneEntryEnabled = Boolean(PROJECT_URL && APP_TOKEN);
 
+// Before the first SDK instance exists: every read it sends goes through the retry.
+if (isOneEntryEnabled) installTransientRetry(PROJECT_URL);
+
 /** localStorage key the SDK's `saveFunction` writes the rotated refresh token to. */
 export const REFRESH_TOKEN_KEY = 'refresh-token';
 
@@ -38,6 +43,21 @@ const saveFunction = async (refreshToken: string): Promise<void> => {
   }
 };
 
+/**
+ * Current refresh token as stored by {@link saveFunction}. The token is single-use and rotates: when
+ * another tab rotates it first, this tab's copy is burned and its refresh answers `400 Provided token
+ * is incorrect`. With this reader the SDK (≥ 1.0.183) re-reads the rotated token and retries once,
+ * instead of silently signing the second tab out.
+ */
+const loadFunction = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return localStorage.getItem(REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+
 /** Build a fresh SDK instance. */
 function createInstance(
   config: {
@@ -47,6 +67,8 @@ function createInstance(
     deviceMetadata?: string;
   } = {},
 ): ReturnType<typeof defineOneEntry> {
+  // The browser fingerprint the refresh token is bound to is kept stable by the SDK itself (≥ 1.0.182
+  // persists it in `oneentry_device_metadata`), so a screen or browser change no longer signs out.
   return defineOneEntry(PROJECT_URL, {
     langCode: config.langCode || DEFAULT_LANG,
     token: APP_TOKEN,
@@ -55,6 +77,7 @@ function createInstance(
     auth: {
       ...(config.refreshToken ? { refreshToken: config.refreshToken } : {}),
       saveFunction,
+      loadFunction,
     },
   });
 }
@@ -322,4 +345,39 @@ export function isError<T>(value: T | IError): value is IError {
     'statusCode' in value &&
     typeof (value as { statusCode: unknown }).statusCode === 'number'
   );
+}
+
+/**
+ * Whether `value` is a failure that says nothing about the data: no answer, the platform's HTML
+ * shell instead of JSON (`statusCode: 0`), a timeout, throttling or a server error.
+ *
+ * Such a result must never be cached as if it were the record's state — a loader that turns it
+ * into "not found" or a mock list inside `unstable_cache` pins that for the whole TTL.
+ */
+export function isTransientError(value: unknown): value is IError {
+  if (!isError(value)) return false;
+  const code = value.statusCode;
+  return code === 0 || code === 408 || code === 425 || code === 429 || code >= 500;
+}
+
+/**
+ * Thrown inside a cached loader on a transient failure, so the cache stores nothing.
+ *
+ * `unstable_cache` and the in-memory caches keep only what a call returns; an exception leaves the
+ * previous entry (or none) in place and the next request asks OneEntry again.
+ */
+export class OneEntryUnavailableError extends Error {
+  readonly statusCode: number;
+
+  constructor(what: string, cause?: IError) {
+    super(`OneEntry did not answer ${what}${cause ? `: ${String(cause.message ?? '').slice(0, 160)}` : ''}`);
+    this.name = 'OneEntryUnavailableError';
+    this.statusCode = cause?.statusCode ?? 0;
+  }
+}
+
+/** Throw {@link OneEntryUnavailableError} when `value` is a transient failure; otherwise pass it through. */
+export function throwIfTransient<T>(value: T, what: string): T {
+  if (isTransientError(value)) throw new OneEntryUnavailableError(what, value);
+  return value;
 }

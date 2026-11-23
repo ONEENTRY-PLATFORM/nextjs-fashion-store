@@ -79,7 +79,8 @@ export function StoreLocationsPage({ initialStores, cmsPage, pageBlocks }: Store
   const flagshipTitle = cmsPage?.flagshipCallout.title || L.flagshipName;
   const flagshipText = cmsPage?.flagshipCallout.text || L.flagshipBody;
   const flagshipMapUrl = cmsPage?.flagshipCallout.directionsHref || flagshipStore?.mapUrl || '#';
-  const allCities = [L.cityAll, ...Array.from(new Set(stores.map((s) => s.city)))];
+  // A store without a city (not filled in yet) must not add an empty filter tab.
+  const allCities = [L.cityAll, ...Array.from(new Set(stores.map((s) => s.city).filter(Boolean)))];
   const [selectedCity, setSelectedCity] = useState<string>(L.cityAll);
   const [searchQuery, setSearchQuery] = useState('');
   const lSearch = useT('store_location_search', L.searchPlaceholder);

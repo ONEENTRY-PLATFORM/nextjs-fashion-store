@@ -286,6 +286,8 @@ export function AccountPage() {
         {/* Mobile nav toggle */}
         <button
           onClick={() => setMobileNavOpen((o) => !o)}
+          aria-expanded={mobileNavOpen}
+          data-testid="account-mobile-nav-toggle"
           className="mb-4 flex w-full items-center justify-between rounded-none border border-[#e5e7eb] px-4 py-3 focus-visible:outline-none lg:hidden"
         >
           <span className="text-sm font-semibold tracking-wide">{activeLabel}</span>

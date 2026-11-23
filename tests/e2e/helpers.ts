@@ -11,6 +11,26 @@ export const VALID_CREDS = {
   password: process.env.E2E_TEST_PASSWORD || '111',
 };
 
+/** Escape a literal for use inside a `RegExp`. */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * What the permanent E2E user already has on the tenant, as text patterns.
+ *
+ * The specs used to hardcode another tenant's seed ("jane", "Baker Street /
+ * Oxford Street"), so they failed against any other project. Each pattern is
+ * overridable from `.env.local`; the defaults match the QA account of the
+ * `e-commerce.oneentry.cloud` tenant.
+ */
+export const E2E_USER_DATA = {
+  /** Something the My Data tab shows for this user: the login itself always qualifies. */
+  profile: new RegExp(process.env.E2E_TEST_PROFILE_PATTERN || escapeRegExp(VALID_CREDS.email), 'i'),
+  /** One of the user's saved delivery addresses. */
+  savedAddress: new RegExp(process.env.E2E_TEST_ADDRESS_PATTERN || 'test street|probe road', 'i'),
+};
+
 /**
  * Browser-storage keys that make up a shopper session.
  *
@@ -58,12 +78,24 @@ export async function clickAccountIcon(page: Page) {
   // hydration, which trips Playwright's strict mode ("resolved to 2
   // elements"). Both copies are the same button; the transient resolves.
   const btn = page.getByTestId('header-account').first();
+  // Below `md` the header has no account icon at all (the drawer only links to
+  // `/account`), so a phone-width spec opens the same login modal from the
+  // signed-out account page instead.
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 768) {
+    await page.goto('/account');
+    const signIn = page.getByRole('button', { name: /sign in|log in/i }).first();
+    await signIn.waitFor({ state: 'visible', timeout: 30_000 });
+    await signIn.click();
+    return;
+  }
   await btn.waitFor({ state: 'visible', timeout: 30_000 });
   await btn.click();
 }
 
 /** Log in via the login modal */
 export async function login(page: Page) {
+  const startUrl = page.url();
   await clickAccountIcon(page);
   const dialog = page.locator('[role="dialog"]');
   // A click that lands before hydration is swallowed: the button is painted by
@@ -93,6 +125,9 @@ export async function login(page: Page) {
   await expect(dialog).toBeHidden({ timeout: 8000 });
   // Wait for post-login state to settle
   await page.waitForTimeout(500);
+  // The phone-width path signs in from `/account`; put the spec back where it called from.
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 768 && page.url() !== startUrl) await page.goto(startUrl);
 }
 
 /**
@@ -233,4 +268,16 @@ export async function seedCart(page: Page) {
  */
 export async function waitForHeaderHydration(page: Page) {
   await page.locator('[data-testid="site-header"][data-hydrated="true"]').waitFor({ state: 'attached', timeout: 60_000 });
+}
+
+/**
+ * Name of the product on the current PDP, read from its `<h1>`.
+ *
+ * Lets a spec assert on whatever it actually added instead of a product name
+ * that only exists in one tenant's catalogue.
+ */
+export async function productTitle(page: Page): Promise<string> {
+  const title = (await page.locator('h1').first().innerText()).trim();
+  if (!title) throw new Error('Expected the product page to have a non-empty <h1>');
+  return title;
 }

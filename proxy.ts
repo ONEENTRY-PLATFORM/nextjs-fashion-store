@@ -98,9 +98,13 @@ export const config = {
    * redirects to a fixed registered URI, and the rewrite is what lets that
    * bare URL keep working now that the page lives under `app/[locale]/`.
    * A redirect there would drop the `?code=` exchange.
+   *
+   * `/sw.js` and `/offline.html` are static files the service worker needs at
+   * the bare path: rewritten to `/en/...` they came back as the HTML 404 page,
+   * and the browser refused to register the worker over the MIME type.
    */
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|llms\\.txt|opengraph-image|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|txt|xml|json|webmanifest)$).*)',
+    '/((?!api|_next/static|_next/image|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|llms\\.txt|sw\\.js|offline\\.html|opengraph-image|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|txt|xml|json|webmanifest)$).*)',
   ],
 };
 

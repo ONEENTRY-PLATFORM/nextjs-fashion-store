@@ -8,6 +8,7 @@ import { loadPageBlocksByUrl } from '@/lib/oneentry/blocks/page-blocks';
 import { withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
 import { loadStoreLocationsPage } from '@/lib/oneentry/catalog/store-locations-page';
 import { loadStores } from '@/lib/oneentry/catalog/stores';
+import { failRenderIfDegraded } from '@/lib/oneentry/degraded';
 
 /** Title/description/keywords/canonical come from the OE `stores` page when an editor filled them. */
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,11 +34,13 @@ function buildStoreSchema(store: Store) {
     telephone: store.phone,
     email: store.email,
     url: `${SITE_URL}/stores`,
+    // CMS hours carry exact days and times; the display label (localised, e.g. "Mo. – Sa.") is only the
+    // fallback for the mock list.
     openingHoursSpecification: store.hours.map((h) => ({
       '@type': 'OpeningHoursSpecification',
-      dayOfWeek: mapDayLabel(h.day),
-      opens: h.time.split(' – ')[0] + ':00',
-      closes: (h.time.split(' – ')[1] ?? h.time.split(' – ')[0]) + ':00',
+      dayOfWeek: h.dayOfWeek ?? mapDayLabel(h.day),
+      opens: (h.opens ?? h.time.split(' – ')[0]) + ':00',
+      closes: (h.closes ?? h.time.split(' – ')[1] ?? h.time.split(' – ')[0]) + ':00',
     })),
     hasMap: store.mapUrl,
     currenciesAccepted: STORE_SCHEMA_DEFAULTS.currenciesAccepted,
@@ -70,6 +73,8 @@ export default async function Page() {
     // OE-attached blocks for the `stores` page.
     loadPageBlocksByUrl('stores'),
   ]);
+  // The mock store list must never be the cached version of this page.
+  failRenderIfDegraded('stores page', stores);
   const schemas = stores.map(buildStoreSchema);
   return (
     <>

@@ -66,14 +66,14 @@ export function NewsletterForm() {
         }}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="flex-1 border border-white/15 bg-white/5 px-3 py-2 text-sm transition-colors outline-none focus:border-white/40"
+        className="min-w-0 flex-1 border border-white/15 bg-white/5 px-3 py-2 text-sm transition-colors outline-none focus:border-white/40"
         disabled={isPending}
         data-testid="newsletter-email"
       />
       <button
         type="submit"
         disabled={isPending || email.trim().length === 0}
-        className="bg-white px-4 py-2 text-xs font-bold tracking-widest text-black uppercase transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-50"
+        className="shrink-0 bg-white px-4 py-2 text-xs font-bold tracking-widest text-black uppercase transition-colors hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-50"
         data-testid="newsletter-submit"
       >
         {isPending ? L.pending : submitLabel}

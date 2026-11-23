@@ -1,9 +1,10 @@
-import { unstable_cache } from 'next/cache';
 import type { FormDataType, IFormByMarkerDataEntity, IFormsByMarkerDataEntity } from 'oneentry/types';
 import { cache } from 'react';
 
 import type { ProductReview } from '@/app/data/productCatalog';
 import { REVALIDATE_PRODUCT } from '@/lib/isr';
+import { fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { formDataValue } from '@/lib/oneentry/forms/form-data-entry';
 import { isConfigModerated } from '@/lib/oneentry/forms/moderation';
 import { loadFormModuleConfigId } from '@/lib/oneentry/forms/module-config';
@@ -24,6 +25,11 @@ type RawFormDataResp = Omit<IFormsByMarkerDataEntity, 'items'> & { items?: RawFo
 const FEEDBACK_MARKER = 'review_feedback';
 const RATING_MARKER = 'review_rating';
 
+// Both review forms are attached to the catalog module. `review_feedback` is
+// also registered on the `forms` module, and that config — listed first by the
+// CMS — holds no records at all, so the module has to be named, never assumed.
+const REVIEW_MODULE = 'catalog';
+
 // Resolved from the CMS at read time; these literals are only the fallback for
 // when it is unreachable. A hardcoded id keeps compiling after the form is
 // recreated in the admin panel — reviews then submit fine and never show up.
@@ -31,7 +37,7 @@ const FEEDBACK_MODULE_CONFIG_FALLBACK = 13;
 const RATING_MODULE_CONFIG_FALLBACK = 12;
 
 // Cross-request cache of the raw OE form-data reads that back reviews.
-const cachedFetchFormData = unstable_cache(
+const cachedFetchFormData = cacheUnlessDegraded(
   async (marker: string, configId: number, productId: number, limit: number): Promise<RawFormDataItem[]> => {
     if (!isOneEntryEnabled) return [];
     try {
@@ -44,12 +50,12 @@ const cachedFetchFormData = unstable_cache(
         0,
         limit,
       );
-      if (isError(result)) return [];
+      if (isError(result)) return fallbackFor(result, (): RawFormDataItem[] => []);
       const data: RawFormDataResp = result;
       return Array.isArray(data.items) ? data.items : [];
     } catch (err) {
       logCaught(`reviews.cachedFetchFormData(${marker}, ${productId})`, err);
-      return [];
+      return fallbackForThrown((): RawFormDataItem[] => []);
     }
   },
   ['oe-review-formdata'],
@@ -103,8 +109,8 @@ export const loadProductReviews = withTiming(
     // Reviews live in OE form-data (2 markers × 1 config × id). Both config ids
     // come from the forms themselves — see the fallback constants above.
     const [feedbackConfig, ratingConfig] = await Promise.all([
-      loadFormModuleConfigId(FEEDBACK_MARKER, DEFAULT_LOCALE, FEEDBACK_MODULE_CONFIG_FALLBACK),
-      loadFormModuleConfigId(RATING_MARKER, DEFAULT_LOCALE, RATING_MODULE_CONFIG_FALLBACK),
+      loadFormModuleConfigId(FEEDBACK_MARKER, DEFAULT_LOCALE, FEEDBACK_MODULE_CONFIG_FALLBACK, REVIEW_MODULE),
+      loadFormModuleConfigId(RATING_MARKER, DEFAULT_LOCALE, RATING_MODULE_CONFIG_FALLBACK, REVIEW_MODULE),
     ]);
     // Read per config, not assumed: on the live project the feedback config is
     // premoderated and the rating config is not, so one shared rule would be
@@ -117,7 +123,8 @@ export const loadProductReviews = withTiming(
       Promise.all([
         cachedFetchFormData(FEEDBACK_MARKER, feedbackConfig, productId, limit),
         cachedFetchFormData(RATING_MARKER, ratingConfig, productId, limit),
-        loadProductById(productId),
+        // Only the size list comes from the product; a failed read must not take the reviews down with it.
+        loadProductById(productId).catch(() => null),
       ]),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
     ]);

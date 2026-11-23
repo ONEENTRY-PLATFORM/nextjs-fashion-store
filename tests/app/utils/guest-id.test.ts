@@ -24,8 +24,16 @@ afterEach(() => {
 describe('getOrCreateGuestId', () => {
   it('mints a new id on first call and persists it', () => {
     const id = getOrCreateGuestId();
-    expect(id).toMatch(/^guest-/);
+    // Bare UUID v4: the platform drops guest state for any other shape.
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     expect(localStorage.getItem(KEY)).toBe(id);
+  });
+
+  it('strips the legacy `guest-` prefix from a stored id and keeps the UUID', () => {
+    const uuid = '5342240b-d5bc-4e4a-97da-d8fd92e0b3c8';
+    localStorage.setItem(KEY, `guest-${uuid}`);
+    expect(getOrCreateGuestId()).toBe(uuid);
+    expect(localStorage.getItem(KEY)).toBe(uuid);
   });
 
   it('returns the same id on subsequent calls (no re-mint)', () => {
@@ -38,6 +46,11 @@ describe('getOrCreateGuestId', () => {
 describe('readGuestId', () => {
   it('returns undefined when nothing is stored', () => {
     expect(readGuestId()).toBeUndefined();
+  });
+
+  it('returns a legacy-prefixed id without the prefix', () => {
+    localStorage.setItem(KEY, 'guest-5342240b-d5bc-4e4a-97da-d8fd92e0b3c8');
+    expect(readGuestId()).toBe('5342240b-d5bc-4e4a-97da-d8fd92e0b3c8');
   });
 
   it('returns the previously persisted value', () => {

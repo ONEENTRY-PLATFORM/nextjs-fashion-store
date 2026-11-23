@@ -35,6 +35,8 @@ interface ProductReviewsSectionProps {
   setShowReviewModal: (v: boolean) => void;
   /** Optional inline notice shown under the "Write a Review" button. */
   purchaseNotice?: string | null;
+  /** `false` hides the average and the star distribution (OE `showAggregatedRating`); the reviews themselves stay. */
+  showAggregatedRating?: boolean;
 }
 
 export function ProductReviewsSection({
@@ -47,6 +49,7 @@ export function ProductReviewsSection({
   setShowAllReviews,
   setShowReviewModal,
   purchaseNotice = null,
+  showAggregatedRating = true,
 }: ProductReviewsSectionProps) {
   const L = useDict('customer_reviews_', PRODUCT_REVIEWS_LABELS);
   const lReviewsCount = useT('reviews', L.reviewsCountSuffix);
@@ -59,13 +62,17 @@ export function ProductReviewsSection({
       <div className="flex flex-col gap-12 lg:flex-row">
         <div className="shrink-0 lg:w-64">
           <div className="mb-6 flex flex-col items-center">
-            <span className="text-[3.5rem] leading-none font-bold">{avgRating.toFixed(1)}</span>
-            <StarRating rating={avgRating} size={18} />
+            {showAggregatedRating && (
+              <>
+                <span className="text-[3.5rem] leading-none font-bold">{avgRating.toFixed(1)}</span>
+                <StarRating rating={avgRating} size={18} />
+              </>
+            )}
             <p className="mt-1 text-xs text-gray-400">
               {productReviews.length} {lReviewsCount}
             </p>
           </div>
-          <div className="space-y-2">
+          <div className={showAggregatedRating ? 'space-y-2' : 'hidden'}>
             {ratingCounts.map((r) => (
               <div key={r.stars} className="flex items-center gap-2">
                 <span className="w-6 text-right text-xs text-gray-500">{r.stars}</span>

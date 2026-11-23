@@ -39,6 +39,8 @@ export interface CatalogProduct {
   sizeOptions?: SizeOption[];
   specs?: ProductSpec[];
   reviews?: ProductReview[];
+  /** `false` when the editor hid the aggregated rating for this product (OE `showAggregatedRating`). */
+  showAggregatedRating?: boolean;
   recommendedId?: string;
   specialOffersId?: string;
   productDetails?: string[];

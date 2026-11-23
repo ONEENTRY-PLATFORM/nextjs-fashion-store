@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 
-import { SITE_URL } from '@/app/data/seoData';
+import { SITE_NAME, SITE_URL } from '@/app/data/seoData';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
 import { buildLanguageAlternates, localizeHref, toShortCode } from '@/lib/oneentry/locale';
 import type { Lang } from '@/lib/oneentry/system-text';
@@ -36,6 +36,15 @@ function languagesFor(canonical: NonNullable<Metadata['alternates']>['canonical'
 }
 
 /** Overlay the SEO an editor typed on the OneEntry page onto the route's local metadata. */
+/**
+ * A title that already names the brand, as absolute — so the layout's `%s | <brand>` template does
+ * not append it a second time ("Careers | Kekimoro | Kekimoro"). Titles without it are left to the template.
+ */
+export function brandOnce(title: Metadata['title'], brand: string = SITE_NAME): Metadata['title'] {
+  if (typeof title !== 'string' || !brand) return title;
+  return title.toLowerCase().includes(brand.toLowerCase()) ? { absolute: title } : title;
+}
+
 export async function withCmsSeo(pageUrl: string, fallback: Metadata, langArg?: Lang): Promise<Metadata> {
   const lang = langArg ?? (await currentCmsLocale());
   const short = toShortCode(lang);
@@ -57,6 +66,7 @@ export async function withCmsSeo(pageUrl: string, fallback: Metadata, langArg?: 
     const localized = raw ? localizeCanonical(raw) : undefined;
     return {
       ...meta,
+      title: brandOnce(meta.title),
       // The root layout also sets `og:locale`, but Next replaces `openGraph` wholesale when a page declares its own.
       ...(meta.openGraph
         ? { openGraph: { ...meta.openGraph, locale: lang, ...(localized ? { url: localized } : {}) } }

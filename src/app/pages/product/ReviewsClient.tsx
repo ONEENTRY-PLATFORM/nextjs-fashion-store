@@ -14,7 +14,15 @@ export const REVIEWS_CLIENT_LABELS = {
 } as const;
 
 /** Client wrapper around `ProductReviewsSection`. Owns the show-all and write-review modal toggles so the streamed reviews block stays a self-contained island. */
-export function ReviewsClient({ productId, reviews }: { productId: number; reviews: ProductReview[] }) {
+export function ReviewsClient({
+  productId,
+  reviews,
+  showAggregatedRating = true,
+}: {
+  productId: number;
+  reviews: ProductReview[];
+  showAggregatedRating?: boolean;
+}) {
   const L = useDict('customer_reviews_', REVIEWS_CLIENT_LABELS);
   const [showAllReviews, setShowAllReviews] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -65,6 +73,7 @@ export function ReviewsClient({ productId, reviews }: { productId: number; revie
         productReviews={reviews}
         avgRating={avgRating}
         ratingCounts={ratingCounts}
+        showAggregatedRating={showAggregatedRating}
         visibleReviews={visibleReviews}
         showAllReviews={showAllReviews}
         setShowAllReviews={setShowAllReviews}

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { clearState, gotoProduct, selectFirstAvailableSize } from './helpers';
+import { clearState, gotoProduct, productTitle, selectFirstAvailableSize } from './helpers';
 
 test.describe('Cart', () => {
   test.beforeEach(async ({ page }) => {
@@ -61,20 +61,22 @@ test.describe('Cart', () => {
 
   test.describe('Cart page operations', () => {
     // Helper: add item then go to cart
-    async function addItemAndGoToCart(page: Page) {
+    async function addItemAndGoToCart(page: Page): Promise<string> {
       await gotoProduct(page);
       await page.waitForLoadState('networkidle');
+      const name = await productTitle(page);
       await selectFirstAvailableSize(page);
       const addBtn = page.getByRole('button', { name: /add to cart/i }).first();
       if (await addBtn.isVisible()) await addBtn.click();
       await page.waitForTimeout(500);
       await page.goto('/cart');
       await page.waitForLoadState('networkidle');
+      return name;
     }
 
     test('cart page shows added item', async ({ page }) => {
-      await addItemAndGoToCart(page);
-      await expect(page.locator('text=/satin|midi/i').first()).toBeVisible({ timeout: 5000 });
+      const name = await addItemAndGoToCart(page);
+      await expect(page.getByText(name, { exact: false }).first()).toBeVisible({ timeout: 5000 });
     });
 
     test('quantity increase/decrease works', async ({ page }) => {
@@ -195,6 +197,7 @@ test.describe('Cart', () => {
     test('cart items persist after page reload', async ({ page }) => {
       await gotoProduct(page);
       await page.waitForLoadState('networkidle');
+      const name = await productTitle(page);
       await selectFirstAvailableSize(page);
       const addBtn = page.getByRole('button', { name: /add to cart/i }).first();
       if (await addBtn.isVisible()) await addBtn.click();
@@ -205,7 +208,7 @@ test.describe('Cart', () => {
       await page.reload();
       await page.waitForLoadState('networkidle');
       // Item should still be there
-      const items = page.locator('text=/satin|midi|dress/i').first();
+      const items = page.getByText(name, { exact: false }).first();
       await expect(items).toBeVisible({ timeout: 5000 });
     });
 

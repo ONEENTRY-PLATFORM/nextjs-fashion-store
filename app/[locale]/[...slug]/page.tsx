@@ -35,11 +35,13 @@ import {
   parseCatalogSearchParams,
 } from '@/lib/oneentry/catalog/filters';
 import { resolveInfoPageSlug } from '@/lib/oneentry/catalog/info-pages';
-import { withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
+import { brandOnce, withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
 import { loadPageByUrl } from '@/lib/oneentry/catalog/pages';
 import { loadFilteredProducts, loadProducts } from '@/lib/oneentry/catalog/products';
 import { applySeasonalTrend, resolveSeasonalTrend } from '@/lib/oneentry/catalog/seasonal-trend';
-import { getDictionary, getSiteSettings, translate } from '@/lib/oneentry/dictionary';
+import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { getDictionary, translate } from '@/lib/oneentry/dictionary';
+import { localizeHref, toShortCode } from '@/lib/oneentry/locale';
 
 export const CATALOG_ROUTE_LABELS = {
   // Heading of the trending carousel when OE has no `catalog_trend_blocks` block (or the block carries no title of its own).
@@ -132,18 +134,27 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
     const canonical = attr('canonical');
     if (title || description || keywords || canonical) {
       const fallback = buildPageMetadata(entry);
+      // The CMS canonical is written against whichever host the editor had in mind
+      // (`kekimoro.vercel.app`); only its path is meaningful, on this site's own origin.
+      // …and on the locale being rendered, or /de pages pointed search engines at the English one.
+      const short = toShortCode(await currentCmsLocale());
+      const canonicalHere = canonical
+        ? `${SITE_URL}${localizeHref(new URL(canonical, SITE_URL).pathname.replace(/\/$/, '') || '/', short)}`
+        : '';
       return {
         ...fallback,
-        ...(title ? { title } : {}),
+        // CMS meta titles already end in the brand; `brandOnce` keeps the layout template from adding it again.
+        ...(title ? { title: brandOnce(title) } : {}),
         ...(description ? { description } : {}),
         ...(keywords ? { keywords } : {}),
-        ...(canonical ? { alternates: { canonical } } : {}),
+        ...(canonicalHere ? { alternates: { canonical: canonicalHere } } : {}),
       };
     }
     // CMS-only page with no `meta_*` attributes: `INFO_PAGE_META` has no entry for it either, so fall back to the page's own title.
     if (page?.title && !INFO_PAGE_META[entry.slug]) {
       return {
-        title: `${page.title} | ${(await getSiteSettings()).brand.siteName}`,
+        // The layout template appends the brand; adding it here as well printed it twice.
+        title: page.title,
         alternates: { canonical: `${SITE_URL}/${entry.slug}` },
       };
     }

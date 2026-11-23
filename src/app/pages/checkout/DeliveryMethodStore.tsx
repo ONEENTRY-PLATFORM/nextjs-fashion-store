@@ -4,9 +4,10 @@ import { CheckCircle, ChevronDown, Clock, MapPin, Store } from 'lucide-react';
 import { RadioCard } from '@/app/components/ui/RadioCard';
 import { PICKUP_PERKS, type PickupStore } from '@/app/data/checkoutConfig';
 import { useDeliveryMethodInfo } from '@/lib/oneentry/checkout/DeliveryMethodInfoContext';
+import { CHECKOUT_ORDER_FORMS } from '@/lib/oneentry/checkout/forms';
 import { useDict, useT } from '@/lib/oneentry/labels/DictContext';
 
-import { type GuestContactFormState } from './GuestContactForm';
+import { GUEST_CONTACT_LABELS as GC, GuestContactForm, type GuestContactFormState } from './GuestContactForm';
 
 export const DELIVERY_METHOD_STORE_LABELS = {
   title: 'Store Pickup',
@@ -44,11 +45,10 @@ export function DeliveryMethodStore({
   setSelectedStore,
   storeDropOpen,
   setStoreDropOpen,
-  // Guest-contact props stay in the signature for the disabled form below.
-  isLoggedIn: _isLoggedIn,
-  guestContact: _guestContact,
-  setGuestContact: _setGuestContact,
-  guestContactErrors: _guestContactErrors,
+  isLoggedIn,
+  guestContact,
+  setGuestContact,
+  guestContactErrors,
 }: DeliveryMethodStoreProps) {
   const L = useDict('checkout_delivery_store_', L_FALLBACK);
   const info = useDeliveryMethodInfo();
@@ -127,19 +127,17 @@ export function DeliveryMethodStore({
             </div>
           ))}
         </div>
-
-        {/* Guest contact form temporarily disabled — checkout is sign-in-only.
-        To restore: re-import `GuestContactForm` and `GUEST_CONTACT_LABELS as GC`,
-        and drop the `_` prefix from the guest-contact props above.
+        {/* A guest is reached by these: the order form requires them, and without the inputs the
+            "Continue to payment" button validated empty values and silently did nothing. */}
         {!isLoggedIn && (
           <GuestContactForm
             form={guestContact}
             errors={guestContactErrors}
             onChange={setGuestContact}
             helperText={GC.storePickupHint}
+            formMarker={CHECKOUT_ORDER_FORMS.store_pickup.guest}
           />
         )}
-        */}
       </div>
     </RadioCard>
   );

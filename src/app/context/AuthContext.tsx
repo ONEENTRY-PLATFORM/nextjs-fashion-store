@@ -63,6 +63,8 @@ export interface User {
   wishlistItems: OeWishlistItem[];
   oeOrders: OeOrder[];
   recentlyViewedItems: OeRecentlyViewedItem[];
+  /** OE user-group ids; bonus and discount rules may be limited to some of them. */
+  groups: number[];
 }
 
 interface AuthContextType {
@@ -205,6 +207,7 @@ function mergeOeUser(oeUser: OeUser | null): User {
       wishlistItems: [],
       oeOrders: [],
       recentlyViewedItems: [],
+      groups: [],
     };
   }
   // Loyalty from OE.
@@ -231,6 +234,7 @@ function mergeOeUser(oeUser: OeUser | null): User {
     wishlistItems: oeUser.wishlist ?? [],
     oeOrders: oeUser.orders ?? [],
     recentlyViewedItems: oeUser.recentlyViewed ?? [],
+    groups: oeUser.groups ?? [],
     // OE-driven loyalty overrides the mock defaults when data is available.
     ...(loyalty
       ? {
@@ -401,6 +405,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         // Cart/wishlist hydration guards — see `CartContext` / `WishlistContext` sessionStorage flags.
         sessionStorage.removeItem('oe_cart_merged');
+        // The local cart is a guest's from here on: the next sign-in merges it instead of replacing it.
+        localStorage.removeItem('oe_cart_owner');
         sessionStorage.removeItem('oe_wishlist_merged');
         sessionStorage.removeItem('oe_checkout_payload');
         sessionStorage.removeItem('oe_coupon_code');

@@ -12,6 +12,7 @@ import { HOME_PAGE_ID, loadPageBlocksById } from '@/lib/oneentry/blocks/page-blo
 import { withCmsSeo } from '@/lib/oneentry/catalog/page-seo';
 import { loadStores } from '@/lib/oneentry/catalog/stores';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
+import { isDegraded } from '@/lib/oneentry/degraded';
 import { getSiteSettings } from '@/lib/oneentry/dictionary';
 import type { SiteSettings } from '@/lib/oneentry/site-settings';
 
@@ -31,7 +32,8 @@ function buildOrganizationSchema(flagship: Store | undefined, settings: SiteSett
     '@type': org.schemaType,
     name: brand.siteName,
     url: SITE_URL,
-    logo: `${SITE_URL}/og-image.jpg`,
+    // The site icon (`app/icon.svg`); the former `/og-image.jpg` was not an image at all.
+    logo: `${SITE_URL}/icon.svg`,
     description: brand.siteDescription,
     sameAs: Object.values(socials),
     areaServed: [commerce.deliveryCountry, ...org.areaServed],
@@ -107,7 +109,8 @@ export default async function Page() {
       getSiteSettings(lang),
     ],
   );
-  const flagship = stores.find((s) => s.isflagship) ?? stores[0];
+  // Mock stores (OneEntry did not answer) must not publish a made-up address in the structured data.
+  const flagship = isDegraded(stores) ? undefined : (stores.find((s) => s.isflagship) ?? stores[0]);
   const organizationSchema = buildOrganizationSchema(flagship, siteSettings);
 
   // Temporary marker order override — OE admin currently has blocks in a different sequence; remove this re-sort once the order is fixed in OE.

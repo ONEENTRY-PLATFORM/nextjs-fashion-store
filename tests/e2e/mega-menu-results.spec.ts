@@ -55,13 +55,18 @@ test.describe('Mega menu — second level leads to products', () => {
       if (!pageUrl) continue;
 
       await page.goto(href, { waitUntil: 'domcontentloaded' });
-      await page.waitForLoadState('networkidle').catch(() => undefined);
-      const isEmpty = await page
-        .getByText(/no results found/i)
-        .first()
-        .isVisible()
-        .catch(() => false);
-      if (!isEmpty) continue;
+      // Wait for whichever verdict the catalog renders first — a product card or the empty state.
+      // Waiting for `networkidle` on every leaf instead took the run past its 12-minute budget:
+      // the catalog keeps prefetching and analytics beacons long after the grid is on screen.
+      const verdict = await Promise.any([
+        page.locator('main a[href*="/product/"]').first().waitFor({ timeout: 30_000 }).then(() => 'products'),
+        page.getByText(/no results found/i).first().waitFor({ timeout: 30_000 }).then(() => 'empty'),
+      ]).catch(() => 'neither');
+      if (verdict === 'neither') {
+        broken.push(`${href} (rendered neither products nor the empty state)`);
+        continue;
+      }
+      if (verdict !== 'empty') continue;
 
       // Empty on screen — is it empty in the CMS too? A SEASONAL TRENDS page carries no
       // products of its own, so its `st_trends` attribute standing in for them counts.

@@ -174,10 +174,11 @@ export function createSchemas(M: FormMessages, B: CheckoutBounds = {}) {
   // ─── Address (Delivery page) ────────────────────────────────────────────────
 
   const addressSchema = z.object({
-    fullName: bounded(z.string().min(1, M.fullNameRequired).max(100), B.address?.fullName),
+    // `.trim()` first: a value of spaces only is empty, as the platform's `trimValidator` sees it.
+    fullName: bounded(z.string().trim().min(1, M.fullNameRequired).max(100), B.address?.fullName),
     phone: bounded(phoneBase, B.address?.phone, compact),
-    line1: bounded(z.string().min(1, M.address1Required).max(200), B.address?.line1),
-    city: bounded(z.string().min(1, M.cityRequired).max(100), B.address?.city),
+    line1: bounded(z.string().trim().min(1, M.address1Required).max(200), B.address?.line1),
+    city: bounded(z.string().trim().min(1, M.cityRequired).max(100), B.address?.city),
     postcode: bounded(postcodeBase, B.address?.postcode),
     instructions: bounded(z.string().max(500), B.address?.instructions).optional(),
   });
@@ -185,7 +186,7 @@ export function createSchemas(M: FormMessages, B: CheckoutBounds = {}) {
   // ─── Guest contact (Store pickup / Parcel locker, when not logged in) ───────
 
   const guestContactSchema = z.object({
-    fullName: bounded(z.string().min(1, M.fullNameRequired).max(100), B.guestContact?.fullName),
+    fullName: bounded(z.string().trim().min(1, M.fullNameRequired).max(100), B.guestContact?.fullName),
     email: emailSchema,
     phone: bounded(phoneBase, B.guestContact?.phone, compact),
   });

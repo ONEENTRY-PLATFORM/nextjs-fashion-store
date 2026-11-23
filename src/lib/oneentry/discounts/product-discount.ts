@@ -1,23 +1,24 @@
 /** Product-price discounts sourced from the OneEntry Discounts module. */
-import { unstable_cache } from 'next/cache';
 import type { IDiscountCondition, IDiscountsEntity, IDiscountsResponse, IDiscountValue } from 'oneentry/types';
 
 import { REVALIDATE_PRODUCT } from '@/lib/isr';
-import { getApi, isError, isOneEntryEnabled } from '@/lib/oneentry/index';
+import { degraded, isDegraded } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
+import { getApi, isError, isOneEntryEnabled, isTransientError } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { withTiming } from '@/lib/oneentry/profiling';
 
 /**
- * Not derived from `IDiscountCondition`: that declares `value: string`, while real OE payloads
- * deliver `{ ids: [...] }` / `{ id: N }` / raw arrays, and it does not name `entityIds` at all.
- * Only the `type` union is worth borrowing — `conditionType` is the older spelling of the same field.
+ * A condition as this module reads it. SDK 1.0.181 corrected `IDiscountCondition` to the real shape
+ * (`conditionType`, `entityIds`, object `value`); `type` is kept for payloads of older platform builds,
+ * and every field stays optional because the parsers below must tolerate partial records.
  */
 interface RawCondition {
-  type?: IDiscountCondition['type'] | string;
-  conditionType?: string;
+  type?: string;
+  conditionType?: IDiscountCondition['conditionType'] | string;
   value?: unknown;
   /** OE `ATTRIBUTE` conditions carry the attribute marker id here rather than in `value`. Example: `[{ id: 'discount_12', isNested: false }]`. */
-  entityIds?: Array<{ id?: string; isNested?: boolean }> | null;
+  entityIds?: Array<{ id?: string | number; isNested?: boolean }> | null;
 }
 
 /** Slim shape of the discount payload we actually consume: `IDiscountsEntity` with every field optional and the two the API contradicts replaced. */
@@ -157,28 +158,34 @@ function isDiscountType(rule: RawProductDiscount): boolean {
 async function fetchAllProductDiscounts(lang: string): Promise<RawProductDiscount[]> {
   if (!isOneEntryEnabled) return [];
   const items: RawProductDiscount[] = [];
+  // A page OneEntry did not answer leaves the rule set incomplete: served, not cached.
+  let partial = false;
   const PAGE = 200;
   for (let offset = 0; offset < 2000; offset += PAGE) {
     try {
       const result = await getApi().Discounts.getAllDiscounts(lang, offset, PAGE, 'DISCOUNT');
-      if (isError(result)) break;
+      if (isError(result)) {
+        partial = isTransientError(result);
+        break;
+      }
       const resp: Omit<IDiscountsResponse, 'items'> & { items?: RawProductDiscount[] } = result;
       const chunk = resp.items ?? [];
       items.push(...chunk);
       if (chunk.length < PAGE) break;
     } catch {
+      partial = true;
       break;
     }
   }
-  return items;
+  return partial ? degraded(items) : items;
 }
 
 /** Cross-request cache of the trimmed rule set. */
-const loadProductDiscountsCached = unstable_cache(
+const loadProductDiscountsCached = cacheUnlessDegraded(
   async (lang: string): Promise<RawProductDiscount[]> => {
     const all = await fetchAllProductDiscounts(lang);
     const now = Date.now();
-    return all.filter((r) => {
+    const rules = all.filter((r) => {
       if (!isDiscountType(r)) return false;
       if (!isToProduct(r)) return false;
       if (!isActive(r, now)) return false;
@@ -189,6 +196,7 @@ const loadProductDiscountsCached = unstable_cache(
         return t === 'PRODUCT' || t === 'CATEGORY' || t === 'ATTRIBUTE';
       });
     });
+    return isDegraded(all) ? degraded(rules) : rules;
   },
   ['oe-product-discounts'],
   { revalidate: REVALIDATE_PRODUCT, tags: ['oe-discounts'] },

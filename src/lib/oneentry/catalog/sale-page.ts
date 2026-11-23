@@ -1,9 +1,10 @@
-import { unstable_cache } from 'next/cache';
 
 import { REVALIDATE_CATALOG } from '@/lib/isr';
 import { attributesForLang } from '@/lib/oneentry/attributes';
 import { currentCmsLocale } from '@/lib/oneentry/current-locale';
-import { getApi, getImage, isError, isOneEntryEnabled } from '@/lib/oneentry/index';
+import { nullIfUnavailable } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
+import { getApi, getImage, isError, isOneEntryEnabled, OneEntryUnavailableError, throwIfTransient } from '@/lib/oneentry/index';
 import type { Lang } from '@/lib/oneentry/system-text';
 
 export interface SalePageFromCms {
@@ -61,6 +62,8 @@ async function fetchSalePage(lang: Lang): Promise<SalePageFromCms | null> {
   if (!isOneEntryEnabled) return null;
   try {
     const result = await getApi().Pages.getPageByUrl('sale', lang);
+    // A failed read throws out of the cache scope instead of caching "no page".
+    throwIfTransient(result, 'page');
     if (isError(result)) return null;
     const attrs = attributesForLang(result.attributeValues, lang);
     const s = (k: string): string => asString(attrs[k]?.value);
@@ -86,8 +89,9 @@ async function fetchSalePage(lang: Lang): Promise<SalePageFromCms | null> {
       },
       saleEndsAt: extractFullDate(attrs['page_sale_top_banner_timer']?.value),
     };
-  } catch {
-    return null;
+  } catch (err) {
+    if (err instanceof OneEntryUnavailableError) throw err;
+    throw new OneEntryUnavailableError('page');
   }
 }
 
@@ -98,12 +102,12 @@ async function fetchSalePage(lang: Lang): Promise<SalePageFromCms | null> {
  * ever as long as the shortest cache it reads, so a hardcoded minute here quietly kept `/sale`
  * regenerating every minute in both locales no matter what the route declared.
  */
-const loadSalePageCached = unstable_cache((lang: Lang) => fetchSalePage(lang), ['oe-sale-page'], {
+const loadSalePageCached = cacheUnlessDegraded((lang: Lang) => fetchSalePage(lang), ['oe-sale-page'], {
   revalidate: REVALIDATE_CATALOG,
   tags: ['oe-page'],
 });
 
 /** Sale page attributes for the current route's locale. */
 export async function loadSalePage(langArg?: Lang): Promise<Awaited<ReturnType<typeof fetchSalePage>>> {
-  return loadSalePageCached(langArg ?? (await currentCmsLocale()));
+  return loadSalePageCached(langArg ?? (await currentCmsLocale())).catch(nullIfUnavailable);
 }

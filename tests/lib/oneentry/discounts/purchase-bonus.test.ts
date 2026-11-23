@@ -97,16 +97,16 @@ describe('loadPurchaseBonusForProduct — null cases', () => {
 });
 
 describe('loadPurchaseBonusForProduct — point calculation', () => {
-  it('PERCENT rule: rounds(price * value / 100) — 5% on 126 → 6', async () => {
+  it('PERCENT rule: price * value / 100 to the cent, as the platform credits — 5% on 126 → 6.3', async () => {
     getDiscountByMarker.mockResolvedValue(makeRule({ discountValue: { discountType: 'PERCENT', value: 5 } }));
     const { loadPurchaseBonusForProduct } = await importFresh();
-    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 126 }))).toEqual({ points: 6 });
+    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 126 }))).toEqual({ points: 6.3 });
   });
 
   it('PERCENTAGE alias is treated identically to PERCENT', async () => {
     getDiscountByMarker.mockResolvedValue(makeRule({ discountValue: { discountType: 'PERCENTAGE', value: 10 } }));
     const { loadPurchaseBonusForProduct } = await importFresh();
-    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 55 }))).toEqual({ points: 6 });
+    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 55 }))).toEqual({ points: 5.5 });
   });
 
   it('FIXED_AMOUNT rule: returns rounded fixed value as points', async () => {
@@ -231,7 +231,7 @@ describe('loadPurchaseBonusForProduct — cart-scoped-only conditions', () => {
       }),
     );
     const { loadPurchaseBonusForProduct } = await importFresh();
-    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 126 }))).toEqual({ points: 6 });
+    expect(await loadPurchaseBonusForProduct(makeProduct({ price: 126 }))).toEqual({ points: 6.3 });
   });
 
   it('returns points when USER_LTV condition is present alongside no product/category gate', async () => {

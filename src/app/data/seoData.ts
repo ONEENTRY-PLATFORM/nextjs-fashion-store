@@ -36,7 +36,9 @@ export const OFFER_CATALOGUE = [
 
 // ─── Shared OpenGraph image ────────────────────────────────────────────────
 export const OG_IMAGE = {
-  url: '/og-image.jpg',
+  // The image `app/opengraph-image.tsx` renders. `/og-image.jpg` never existed: it answered with the
+  // home page's HTML, so every share card and the Organization logo were broken.
+  url: '/opengraph-image',
   width: 1200,
   height: 630,
   alt: 'Kekimoro – Premium clothing, shoes and accessories',

@@ -1,7 +1,8 @@
-import { unstable_cache } from 'next/cache';
 import type { IBlockSlideItem, IBlockSlidesResponse } from 'oneentry/types';
 
 import { REVALIDATE_BLOCK } from '@/lib/isr';
+import { fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { getApiForLang, getImage, isError } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { logCaught } from '@/lib/oneentry/log';
@@ -49,20 +50,20 @@ const normalize = (raw: IBlockSlideItem, idx: number): HeroSlideFromCms => {
 
 export const loadHeroSlides = withTiming(
   'loadHeroSlides',
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: Lang = DEFAULT_LOCALE): Promise<HeroSlideFromCms[]> => {
       // `getSlides` takes no locale argument.
       const api = getApiForLang(lang);
       if (!api) return [];
       try {
         const raw = await api.Blocks.getSlides('hero_slider');
-        if (isError(raw)) return [];
+        if (isError(raw)) return fallbackFor(raw, (): HeroSlideFromCms[] => []);
         const result = raw as RawSlidesResponse;
         const items = Array.isArray(result) ? result : (result?.items ?? []);
         return items.map((s, i) => normalize(s, i)).filter((s) => s.image.length > 0);
       } catch (err) {
         logCaught('hero-slides.loadHeroSlides', err);
-        return [];
+        return fallbackForThrown((): HeroSlideFromCms[] => []);
       }
     },
     ['oe-hero-slides'],

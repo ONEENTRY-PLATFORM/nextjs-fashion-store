@@ -27,8 +27,31 @@ function wait(ms: number): Promise<void> {
   });
 }
 
+/** Controls a card can carry inside its link: pressing one of them acts on the control, never follows the link. */
+const CONTROL_INSIDE_LINK = 'button, [role="button"], input, select, textarea, label';
+
+/**
+ * Cancel the link's navigation when the click lands on a control nested inside it.
+ *
+ * `next-transition-router` in `auto` mode picks up link clicks with a document listener that runs before the
+ * control's own React handler, so the handler's `preventDefault()` came too late: the wishlist heart, add-to-cart
+ * and quick-view buttons on a product card all opened the product page instead. Runs in the capture phase, ahead of
+ * every bubbling listener; the control's own `onClick` still fires.
+ */
+function cancelLinkFromNestedControl(event: MouseEvent) {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const control = target.closest(CONTROL_INSIDE_LINK);
+  if (control && control.closest('a[href]')) event.preventDefault();
+}
+
 /** Wraps the whole app so that every link click, wherever it is rendered, goes through the transition. */
 export function TransitionProvider({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    document.addEventListener('click', cancelLinkFromNestedControl, true);
+    return () => document.removeEventListener('click', cancelLinkFromNestedControl, true);
+  }, []);
+
   const leave = useCallback(async (next: () => void) => {
     if (typeof window === 'undefined' || prefersReducedMotion()) {
       next();

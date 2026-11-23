@@ -19,3 +19,15 @@ export function localizedTitle(info: MaybeLocalizedInfo | undefined, lang: strin
   if (typeof flat === 'string' && flat.trim()) return flat.trim();
   return fallback;
 }
+
+/**
+ * A readable label from a page URL, for an entity whose `localizeInfos` came back empty.
+ *
+ * Content API answers `localizeInfos: {}` for an entity not translated into the requested locale
+ * (platform CMS-1168), and the SDK has no other locale to fall back to then — a menu item or a
+ * category rendered as an empty link. `women_clothing_outerwear` → "Outerwear".
+ */
+export function labelFromUrl(pageUrl: string | null | undefined): string {
+  const leaf = String(pageUrl ?? '').split(/[/_]/).filter(Boolean).pop() ?? '';
+  return leaf.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}

@@ -96,8 +96,19 @@ describe('buildOrderFormData — home delivery', () => {
     expect(buildOrderFormData(HOME_PAYLOAD, undefined, CLOCK)).toEqual({ ok: false, missing: 'method' });
   });
 
-  it('sends no address for a signed-in shopper — theirs is on the profile', () => {
+  it('sends the address a signed-in shopper picked — a profile holds several', () => {
     const built = buildOrderFormData({ ...HOME_PAYLOAD, homeAddress: { line1: '12 Baker Street' } }, HOME_FORM, CLOCK);
+
+    if (!built.ok) throw new Error('expected a body');
+    expect(built.formData).toContainEqual({ marker: 'renamed_street', type: 'string', value: '12 Baker Street' });
+  });
+
+  it('adds nothing when the order form has no address fields', () => {
+    const noAddressForm = form([
+      field({ marker: 'renamed_method', type: 'list', options: METHOD_OPTIONS }),
+      field({ marker: 'renamed_window', type: 'timeInterval', position: 2 }),
+    ]);
+    const built = buildOrderFormData({ ...HOME_PAYLOAD, homeAddress: { line1: '12 Baker Street' } }, noAddressForm, CLOCK);
 
     if (!built.ok) throw new Error('expected a body');
     expect(built.formData).toHaveLength(2);

@@ -5,6 +5,7 @@ import type {
   IAuthFormData,
   IAuthProvidersEntity,
   IBaseOrdersEntity,
+  IBodyPostFormData,
   IBonusBalanceEntity,
   ICartItem,
   ICartResponse,
@@ -205,6 +206,8 @@ export interface OeUser {
   orders: OeOrder[];
   /** loyalty state resolved from OE `Discounts` on `/me` bootstrap. */
   loyalty: OeLoyalty | null;
+  /** Ids of the user groups the user belongs to — discount and bonus rules are scoped by them. */
+  groups: number[];
 }
 
 /** One rung of the OE loyalty ladder. */
@@ -536,6 +539,7 @@ async function fetchMe(): Promise<OeUser | null> {
     recentlyViewed: Array.isArray(state.recentlyViewed) ? state.recentlyViewed : [],
     orders,
     loyalty,
+    groups: (Array.isArray(data.groups) ? data.groups : []).map(Number).filter((n) => Number.isFinite(n) && n > 0),
   };
 }
 
@@ -594,7 +598,7 @@ async function formDataPost<T>(body: {
   formIdentifier: string;
   formModuleConfigId: number;
   moduleEntityIdentifier: string;
-  replayTo: string | null;
+  replayTo: number | null;
   status: string;
   formData: unknown;
 }): Promise<FdSuccess<T> | FdError> {
@@ -624,12 +628,17 @@ async function formDataPost<T>(body: {
   }
 }
 
-/** SDK-backed PUT of an existing form-data record by id. */
-async function formDataPut<T>(id: number, body: object): Promise<T | null> {
+/**
+ * SDK-backed PUT of an existing form-data record by id. The SDK wraps the flat `formData` under the
+ * language code itself (≥ 1.0.179).
+ */
+async function formDataPut<T>(id: number, body: { langCode: string; formData: FormDataType[] }): Promise<T | null> {
   const api = getApiSafe();
   if (!api) return null;
   try {
-    const result = await api.FormData.updateFormsDataByid(id, body);
+    // `IBodyPostFormData` also lists the POST-only identifiers; this PUT has only ever sent `langCode` + `formData`, so the body stays as it was.
+    const putBody = { ...body, formData: body.formData as FormDataPostType[] } as unknown as IBodyPostFormData;
+    const result = await api.FormData.updateFormsDataByid(id, putBody, body.langCode);
     if (isError(result)) return null;
     return result as unknown as T;
   } catch {
@@ -665,6 +674,8 @@ const formDataArray = (rec: RawFormRecord, lang: string = DEFAULT_LOCALE): FormD
 const fieldValue = (rec: RawFormRecord, marker: string | undefined): string => {
   if (!marker) return '';
   const v = formDataValue(formDataArray(rec), marker);
+  // A `float` field comes back as `"42"` from a POSTed record but as `44` once the record has been PUT.
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
   return typeof v === 'string' ? v : '';
 };
 
@@ -717,13 +728,19 @@ function addressToFormData(address: OeAddress, form: FormContent): FormDataType[
   return out;
 }
 
-async function fetchUserAddresses(): Promise<OeAddress[]> {
+/** `null` when the read itself failed (e.g. `403` on a private form) — not the same as "no addresses". */
+async function readUserAddresses(): Promise<OeAddress[] | null> {
   const configId = await userAddressesModuleConfigId();
   const [result, form] = await Promise.all([
     formDataGetByMarker(SAVED_ADDRESS_FORM, configId, {}, 100),
     savedAddressForm(),
   ]);
-  return (result?.items ?? []).map((rec) => recordToAddress(rec, form));
+  if (result === null) return null;
+  return (result.items ?? []).map((rec) => recordToAddress(rec, form));
+}
+
+async function fetchUserAddresses(): Promise<OeAddress[]> {
+  return (await readUserAddresses()) ?? [];
 }
 
 async function postUserAddress(
@@ -958,8 +975,7 @@ async function putUser(body: PutUserBody): Promise<boolean> {
   const normalized: IUserBody = {
     ...rest,
     ...(state ? { state: state as Record<string, unknown> } : {}),
-    // `SignInFormData` widens `IAuthFormData.value` to `string | string[]`: OE accepts an array for multi-value markers, the SDK type does not say so.
-    ...(fd ? { formData: (wrapped ? wrapped[DEFAULT_LOCALE] : fd) as IAuthFormData[] } : {}),
+    ...(fd ? { formData: (wrapped ? wrapped[DEFAULT_LOCALE] : fd) as FormDataType[] } : {}),
   };
   const result = await api.Users.updateUser(normalized, DEFAULT_LOCALE);
   return result === true;
@@ -1107,8 +1123,7 @@ export async function signUpAction(input: SignUpInput): Promise<AuthResult> {
         { marker: 'email', value: email },
         { marker: 'password', value: input.password },
       ],
-      // `SignInFormData` widens `IAuthFormData.value` to `string | string[]`: OE accepts an array for multi-value markers, the SDK type does not say so.
-      formData: formData as IAuthFormData[],
+      formData,
       notificationData: {
         email,
         phonePush: input.phone.trim() ? [input.phone.trim()] : [],
@@ -1259,7 +1274,8 @@ export async function fetchBonusHistoryAction(): Promise<OeBonusTransaction[]> {
         : [];
     return list.map((raw): OeBonusTransaction => {
       const r = raw as {
-        amount?: number;
+        // Decimal string since SDK 1.0.179 (`"100.00"`); `Number()` below covers both.
+        amount?: number | string;
         type?: string;
         createdAt?: string;
         comment?: string | null;
@@ -1337,7 +1353,11 @@ export async function updateAddressesAction(
   const userIdentifier = readUserIdentifier();
   if (!userIdentifier) return { ok: false, error: await se('missingUserId') };
 
-  const existing = await fetchUserAddresses();
+  const read = await readUserAddresses();
+  // Unreadable list: trust the record ids the client already holds (PUT them) and delete nothing —
+  // treating "unknown" as "empty" re-POSTed every address as a duplicate on each save.
+  const existing =
+    read ?? addresses.filter((a): a is OeAddress & { recordId: number } => typeof a.recordId === 'number');
   const existingById = new Map(
     existing
       .filter((a): a is OeAddress & { recordId: number } => typeof a.recordId === 'number')

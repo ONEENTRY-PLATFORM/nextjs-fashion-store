@@ -1,7 +1,8 @@
-import { unstable_cache } from 'next/cache';
 import type { IBlockSlideItem, IBlockSlidesResponse } from 'oneentry/types';
 
 import { REVALIDATE_BLOCK } from '@/lib/isr';
+import { fallbackFor, fallbackForThrown } from '@/lib/oneentry/degraded';
+import { cacheUnlessDegraded } from '@/lib/oneentry/degraded-cache';
 import { getApiForLang, getImage, isError } from '@/lib/oneentry/index';
 import { DEFAULT_LOCALE } from '@/lib/oneentry/locale';
 import { logCaught } from '@/lib/oneentry/log';
@@ -39,14 +40,14 @@ const slugify = (s: string): string =>
 
 export const loadCategorySection = withTiming(
   'loadCategorySection',
-  unstable_cache(
+  cacheUnlessDegraded(
     async (lang: Lang = DEFAULT_LOCALE): Promise<CategorySectionFromCms> => {
       // `getSlides` takes no locale argument — see `hero-slides.ts`.
       const api = getApiForLang(lang);
       if (!api) return { chips: [], categories: [] };
       try {
         const raw = await api.Blocks.getSlides('category_section');
-        if (isError(raw)) return { chips: [], categories: [] };
+        if (isError(raw)) return fallbackFor(raw, (): CategorySectionFromCms => ({ chips: [], categories: [] }));
         const result = raw as RawSlides;
         const items = Array.isArray(result) ? result : (result?.items ?? []);
         const parents = items.filter((it) => it.parentId === null);
@@ -84,7 +85,7 @@ export const loadCategorySection = withTiming(
         return { chips, categories };
       } catch (err) {
         logCaught('category-section.loadCategorySection', err);
-        return { chips: [], categories: [] };
+        return fallbackForThrown((): CategorySectionFromCms => ({ chips: [], categories: [] }));
       }
     },
     ['oe-category-section'],
