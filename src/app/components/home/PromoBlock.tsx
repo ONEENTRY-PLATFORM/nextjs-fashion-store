@@ -82,7 +82,7 @@ export function PromoBlock({
           {[0, 1].map((i) => (
             <div
               key={i}
-              className="aspect-4/5 animate-pulse bg-gray-100 [animation-delay:var(--delay)]"
+              className="aspect-4/5 animate-pulse bg-gray-100 animation-delay-(--delay)"
               style={{ '--delay': `${i * 100}ms` } as React.CSSProperties}
             />
           ))}

@@ -7,7 +7,10 @@ import { type AuthProviderInfo, getAuthProvidersAction } from './actions';
 /** OE's system event for delivering a service code. */
 export const PASSWORD_RESET_EVENT = 'send_code';
 
-/** `type` argument of OE's change-password call: 1 = change, 2 = recovery. */
+/**
+ * `type` argument of OE's change-password call: 1 = change, 2 = recovery. The API ignores it (only
+ * reset-by-code exists); SDK 1.0.191 moved it to the last parameter, still sent for clarity.
+ */
 const CHANGE_TYPE_RECOVERY = 2;
 
 /** Outcome of one recovery step — `error` is already shopper-readable. */
@@ -99,10 +102,10 @@ export async function resetPasswordAction(
       provider.identifier,
       email.trim(),
       PASSWORD_RESET_EVENT,
-      CHANGE_TYPE_RECOVERY,
       code.trim(),
       newPassword,
       newPassword,
+      CHANGE_TYPE_RECOVERY,
     );
     if (isError(result)) {
       return { ok: false, error: result.message ?? (await se('passwordResetFailed')) };

@@ -253,7 +253,7 @@ export function FavoritesPage({
             {Array.from({ length: 8 }).map((_, i) => (
               <div
                 key={i}
-                className="flex flex-col bg-white [animation-delay:var(--delay)]"
+                className="flex flex-col bg-white animation-delay-(--delay)"
                 style={{ '--delay': `${i * 60}ms` } as React.CSSProperties}
               >
                 <div className="aspect-3/4 animate-pulse bg-gray-100" />

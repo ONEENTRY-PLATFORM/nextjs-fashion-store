@@ -13,6 +13,15 @@ const oneEntryOrigin = (() => {
 })();
 
 /**
+ * OneEntry's own visit counter. The script is injected by `ConsentAnalytics`
+ * only after the visitor accepts, and only on the public demo host — on any
+ * other deployment nothing ever requests this origin, so listing it costs a
+ * clone nothing. It is named in full rather than left to a wildcard:
+ * `script-src` carries no `*.oneentry.cloud`, and should not gain one.
+ */
+const visitsOrigin = 'https://visits.oneentry.cloud';
+
+/**
  * Content-Security-Policy.
  *
  * `script-src` has to keep `'unsafe-inline'`: the App Router streams its RSC
@@ -31,11 +40,14 @@ const oneEntryOrigin = (() => {
 const cspDirectives: Array<[string, string[]]> = [
   ['default-src', ["'self'"]],
   // `'unsafe-eval'` is a dev-only requirement of React Fast Refresh.
-  ['script-src', ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])]],
+  ['script-src', ["'self'", "'unsafe-inline'", visitsOrigin, ...(isDev ? ["'unsafe-eval'"] : [])]],
   ['style-src', ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com']],
   ['font-src', ["'self'", 'data:', 'https://fonts.gstatic.com']],
   ['img-src', ["'self'", 'data:', 'blob:', 'https://images.unsplash.com', 'https://*.oneentry.cloud']],
   ['connect-src', ["'self'", 'https://*.oneentry.cloud', 'wss://*.oneentry.cloud',
+    // Already matched by the wildcard above; spelled out so the counter keeps
+    // working if that wildcard is ever narrowed to the tenant origin.
+    visitsOrigin,
     ...(oneEntryOrigin ? [oneEntryOrigin] : []),
     // The dev server talks to itself over ws for HMR.
     ...(isDev ? ['ws:', 'http://localhost:*'] : [])]],

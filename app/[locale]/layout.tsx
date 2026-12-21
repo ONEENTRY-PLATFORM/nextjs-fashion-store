@@ -7,9 +7,11 @@ import { Suspense } from 'react';
 
 import { Footer } from '@/app/components/footer/Footer';
 import { Header } from '@/app/components/header/Header';
+import { ConsentAnalytics } from '@/app/components/system/ConsentAnalytics';
 import { PageContent, TransitionProvider } from '@/app/components/system/PageTransition';
 import { Providers } from '@/app/components/system/Providers';
 import { ScrollToTop } from '@/app/components/system/ScrollToTop';
+import { CONSENT_TEXTS } from '@/app/data/consentTexts';
 import { OG_IMAGE, SITE_URL } from '@/app/data/seoData';
 import { loadSignUpFormSchema } from '@/lib/oneentry/auth/sign-up-form';
 // One dictionary for the whole storefront: every attribute marker the CMS knows, flattened to `marker → value`. Screens no longer carry their own label set.
@@ -33,6 +35,13 @@ export const A11Y_LABELS = {
   skipToContent: 'Skip to content',
   errorLoadingImage: 'Error loading image',
 } as const;
+
+/**
+ * Host of the public OneEntry demo — the only address where the visit-consent banner and OneEntry's visit counter run.
+ * Deliberately a literal rather than `SITE_URL`: this repository is a template, and a clone served from any other
+ * address must neither show OneEntry's banner nor report its visitors to OneEntry's counter.
+ */
+const ONEENTRY_DEMO_HOST = 'nextjs-fashion-store.oneentry.cloud';
 
 /** The storefront's typeface. */
 const inter = Inter({
@@ -200,6 +209,24 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Footer />
           </TransitionProvider>
         </Providers>
+        {/* On the OneEntry demo host: the "Your Privacy Choices" strip under
+            the footer and, until the visitor chooses, the consent banner.
+            Anywhere else it renders nothing and does nothing. */}
+        <ConsentAnalytics
+          site={ONEENTRY_DEMO_HOST}
+          onlyOnHost={ONEENTRY_DEMO_HOST}
+          // The Google callback address carries the one-shot `?code=`; the counter reads the full address, so it stays off there.
+          excludePaths={['/auth/callback/']}
+          texts={{
+            text: translate(dict, 'visit_consent_text', CONSENT_TEXTS.text),
+            gpc: translate(dict, 'visit_consent_gpc', CONSENT_TEXTS.gpc),
+            accept: translate(dict, 'visit_consent_accept', CONSENT_TEXTS.accept),
+            reject: translate(dict, 'visit_consent_reject', CONSENT_TEXTS.reject),
+            close: translate(dict, 'visit_consent_close', CONSENT_TEXTS.close),
+            choices: translate(dict, 'visit_consent_choices', CONSENT_TEXTS.choices),
+            policy: translate(dict, 'visit_consent_policy', CONSENT_TEXTS.policy),
+          }}
+        />
       </body>
     </html>
   );

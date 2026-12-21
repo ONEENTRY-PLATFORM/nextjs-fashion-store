@@ -135,10 +135,10 @@ describe('resetPasswordAction', () => {
       'email',
       'shopper@example.com',
       PASSWORD_RESET_EVENT,
-      2,
       '12345678',
       'n3wPassw0rd',
       'n3wPassw0rd',
+      2,
     );
   });
 

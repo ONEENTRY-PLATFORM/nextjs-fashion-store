@@ -275,17 +275,17 @@ export function CartPage({ pageBlocks }: { pageBlocks?: PageBlock[] } = {}) {
                     className={`flex gap-4 p-5 ${i < 2 ? 'border-b border-[#e5e7eb]' : ''}`}
                     style={{ '--delay': `${i * 80}ms` } as React.CSSProperties}
                   >
-                    <div className="mt-1 size-4 shrink-0 animate-pulse bg-gray-100 [animation-delay:var(--delay)]" />
-                    <div className="h-35 w-27.5 shrink-0 animate-pulse bg-gray-100 [animation-delay:var(--delay)]" />
+                    <div className="mt-1 size-4 shrink-0 animate-pulse bg-gray-100 animation-delay-(--delay)" />
+                    <div className="h-35 w-27.5 shrink-0 animate-pulse bg-gray-100 animation-delay-(--delay)" />
                     <div className="flex flex-1 flex-col gap-2.5 pt-1">
-                      <div className="h-3 w-1/4 animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
-                      <div className="h-4 w-3/4 animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
-                      <div className="h-3 w-2/5 animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
-                      <div className="mt-1 h-8 w-1/3 animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
-                      <div className="mt-auto h-8 w-1/4 animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
+                      <div className="h-3 w-1/4 animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
+                      <div className="h-4 w-3/4 animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
+                      <div className="h-3 w-2/5 animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
+                      <div className="mt-1 h-8 w-1/3 animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
+                      <div className="mt-auto h-8 w-1/4 animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
                     </div>
                     <div className="flex w-14 shrink-0 flex-col items-end gap-1">
-                      <div className="h-5 w-full animate-pulse rounded bg-gray-100 [animation-delay:var(--delay)]" />
+                      <div className="h-5 w-full animate-pulse rounded bg-gray-100 animation-delay-(--delay)" />
                     </div>
                   </div>
                 ))}

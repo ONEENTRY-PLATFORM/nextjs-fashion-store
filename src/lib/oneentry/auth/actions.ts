@@ -599,7 +599,7 @@ async function formDataPost<T>(body: {
   formModuleConfigId: number;
   moduleEntityIdentifier: string;
   replayTo: number | null;
-  status: string;
+  status: 'sent';
   formData: unknown;
 }): Promise<FdSuccess<T> | FdError> {
   const api = getApiSafe();
@@ -1668,8 +1668,10 @@ export async function previewOrderAction(input: PreviewOrderInput): Promise<Prev
     const bonusApplied = Number(result.bonusApplied ?? 0);
     let totalDue = Number(result.totalDue ?? Math.max(0, totalSumWithDiscount - bonusApplied));
     let discountAmount = Math.max(0, totalSum - totalSumWithDiscount);
-    // `IOrderDiscountConfig.coupon` is declared `unknown`; OE fills it with `{ code, valid, applied, … }`, where `valid` means the code exists in the admin panel.
-    const rawCoupon = (result.discountConfig?.coupon ?? null) as {
+    // SDK 1.0.192 types `discountConfig` as the echoed request, but OE still answers with the applied config, its
+    // `coupon` being `{ code, valid, applied, … }` (checked live), where `valid` means the code exists in the admin panel.
+    const discountConfig = result.discountConfig as { coupon?: unknown } | null | undefined;
+    const rawCoupon = (discountConfig?.coupon ?? null) as {
       code?: string;
       valid?: boolean;
       applied?: boolean;
